@@ -123,15 +123,30 @@ def _checked_ad_name(text: str) -> tuple[str | None, str | None, str]:
     return name, sid, note
 
 
-def _add_ad_account(username: str, role_id: str):
-    if not role_id:
+def _existing_role_id(raw: str) -> int | None:
+    """The form's role as an id that exists, else None (2026-11-29: a non-number gave a 500, and an id
+    with no role behind it was saved - the account then matched no role and vanished from the list)."""
+    try:
+        role_id = int((raw or "").strip())
+    except ValueError:
+        return None
+    conn = get_connection()
+    try:
+        return role_id if conn.execute("SELECT 1 FROM roles WHERE id = ?", (role_id,)).fetchone() else None
+    finally:
+        conn.close()
+
+
+def _add_ad_account(username: str, raw_role_id: str):
+    role_id = _existing_role_id(raw_role_id)
+    if role_id is None:
         flash("Please choose a role.", "error")
         return redirect(url_for("user_admin.index"))
     name, sid, note = _checked_ad_name(username)
     if not name:
         return redirect(url_for("user_admin.index"))
     try:
-        create_ad_account(name, int(role_id), sid)
+        create_ad_account(name, role_id, sid)
     except sqlite3.IntegrityError:
         flash(f'Username "{name}" is already taken.', "error")
         return redirect(url_for("user_admin.index"))
@@ -155,15 +170,15 @@ def add_account():
         return _add_ad_account(request.form.get("username", ""), request.form.get("role_id", ""))
     username = request.form.get("username", "").strip()
     password = request.form.get("password", "")
-    role_id = request.form.get("role_id", "")
-    if not username or not password or not role_id:
+    role_id = _existing_role_id(request.form.get("role_id", ""))
+    if not username or not password or role_id is None:
         flash("Please enter a username, password, and role.", "error")
         return redirect(url_for("user_admin.index"))
     if len(password) < 8:
         flash("Password must be at least 8 characters.", "error")
         return redirect(url_for("user_admin.index"))
     try:
-        create_account(username, password, int(role_id))
+        create_account(username, password, role_id)
     except sqlite3.IntegrityError:
         flash(f'Username "{username}" is already taken.', "error")
         return redirect(url_for("user_admin.index"))
@@ -181,7 +196,10 @@ def add_account():
 
 @bp.route("/accounts/<int:account_id>/role", methods=["POST"])
 def set_account_role(account_id):
-    role_id = int(request.form.get("role_id", "0") or "0")
+    role_id = _existing_role_id(request.form.get("role_id", ""))
+    if role_id is None:
+        flash("Please choose a role.", "error")
+        return redirect(url_for("user_admin.index"))
     conn = get_connection()
     try:
         if would_orphan_manage_users(exclude_account_id=account_id) and not _role_has_manage_users(conn, role_id):

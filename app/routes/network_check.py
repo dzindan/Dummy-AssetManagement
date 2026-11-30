@@ -452,22 +452,32 @@ def apply_updates(scan_id: str):
         snapshot = state["snapshot"]
         branch_no = state["branch_no"]
 
-    body = request.get_json(silent=True) or {}
-    updates = body.get("updates") or []
+    body = request.get_json(silent=True)
+    updates = body.get("updates") if isinstance(body, dict) else None
+    if not isinstance(updates, list):
+        updates = []
 
     applied = []
     conn = get_connection()
     try:
         for u in updates:
-            ip = (u.get("ip") or "").strip()
+            if not isinstance(u, dict):
+                continue   # a malformed item: skipped, not a 500 (2026-11-29)
+            ip = str(u.get("ip") or "").strip()
             field = u.get("field")
-            new_value = (u.get("value") or "").strip().upper()
-            asset_ids = u.get("asset_ids") or []
-            column = UPDATABLE_FIELDS.get(field)
+            new_value = str(u.get("value") or "").strip().upper()
+            asset_ids = u.get("asset_ids") if isinstance(u.get("asset_ids"), list) else []
+            column = UPDATABLE_FIELDS.get(field) if isinstance(field, str) else None
             if not (ip and column and asset_ids and new_value):
                 continue
+            # Only the rows this scan matched to that IP (2026-11-29): any asset id used to be taken, so
+            # "Network Check" alone could change any branch's assets - logged under this scan's branch.
+            with _LOCK:
+                scanned_ids = {r["id"] for r in snapshot.get(ip, [])}
 
             for asset_id in asset_ids:
+                if asset_id not in scanned_ids:
+                    continue
                 row = conn.execute(f"SELECT {column} FROM asset_items WHERE id = ?", (asset_id,)).fetchone()
                 if row is None or row[column] == new_value:
                     continue

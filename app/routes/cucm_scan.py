@@ -323,20 +323,31 @@ def apply_updates():
     uses, so both live-scan tools share one audit trail (see
     network_check.log). A value that already matches the current DB row is
     skipped (no-op, not logged)."""
-    body = request.get_json(silent=True) or {}
-    updates = body.get("updates") or []
+    body = request.get_json(silent=True)
+    updates = body.get("updates") if isinstance(body, dict) else None
+    if not isinstance(updates, list):
+        updates = []
 
     applied = []
     conn = get_connection()
     try:
         for u in updates:
+            if not isinstance(u, dict):
+                continue   # a malformed item: skipped, not a 500 (2026-11-29)
             asset_id = u.get("asset_id")
             field = u.get("field")
-            ip = (u.get("ip") or "").strip()
+            ip = str(u.get("ip") or "").strip()
             scan_id = u.get("scan_id")
-            new_value = (u.get("value") or "").strip().upper()
-            column = CUCM_UPDATABLE_FIELDS.get(field)
-            if not (asset_id and column and new_value):
+            new_value = str(u.get("value") or "").strip().upper()
+            column = CUCM_UPDATABLE_FIELDS.get(field) if isinstance(field, str) else None
+            if not (asset_id and column and new_value and isinstance(scan_id, str)):
+                continue
+            # Only what that scan found (2026-11-29): the asset it matched, with the value CUCM gave -
+            # any asset id and any value used to be written ("Network Check" alone could change any asset).
+            with _LOCK:
+                found = [d for d in _LAST_SCANS.get(scan_id, []) if d.get("imported_asset_id") == asset_id]
+            live = {"model": "live_model_normalized", "serial": "sn"}.get(field)
+            if not any(str(d.get(live) or "").strip().upper() == new_value for d in found):
                 continue
 
             row = conn.execute(

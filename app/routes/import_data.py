@@ -36,7 +36,7 @@ from ..importer import (
     peek_asset_report_branch,
     resync_full_names,
 )
-from ..paths import find_moved_file, get_diff_reports_dir, get_uploads_dir, is_server_mode
+from ..paths import find_moved_file, get_diff_reports_dir, get_uploads_dir, is_server_mode, remove_upload
 from ..queries import (
     find_duplicate_serials_in_batch,
     find_existing_batch_for_branch_period,
@@ -298,8 +298,8 @@ def _run_id_files(saved: list[tuple[str, str]], importer_fn, file_type: str, per
             result = importer_fn(path, performed_by=performed_by)
             result.setdefault("file_type", file_type)
         finally:
-            if remove and os.path.exists(path):
-                os.remove(path)
+            if remove:
+                remove_upload(path)
         results.append((filename, result))
     return {"id_results": results}
 
@@ -675,8 +675,7 @@ def _run_ho_reports(saved: list[tuple[str, str]], period: str, performed_by: str
             reports, summary = import_ho_report(path, source_label=filename, period=period,
                                                 performed_by=performed_by)
         finally:
-            if os.path.exists(path):
-                os.remove(path)
+            remove_upload(path)
         if summary.error:
             notify(f"{filename}: {summary.error}", "error")
             continue
@@ -712,8 +711,7 @@ def upload_total_asset():
         try:
             reports = import_total_asset_history(path, performed_by=performed_by)
         finally:
-            if os.path.exists(path):
-                os.remove(path)
+            remove_upload(path)
         batch_ids = []
         for r in reports:
             if r.error:

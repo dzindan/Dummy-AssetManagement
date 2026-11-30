@@ -226,6 +226,40 @@ class LastAdminSafeguardTests(unittest.TestCase):
             conn.close()
         self.assertEqual(still_active, 1)
 
+    def test_a_role_that_doesnt_exist_is_refused_everywhere(self):
+        """2026-11-29: "x" gave a 500; 9999 was saved and the account then matched no role."""
+        client = self.app.test_client()
+        client.post("/login", data={"username": "soleadmin", "password": "correcthorse6"})
+        other = create_account("other", "correcthorse8", self.admin_role_id)
+        for bad in ("x", "9999", "", " "):
+            resp = client.post(f"/settings/users/accounts/{other}/role", data={"role_id": bad}, follow_redirects=True)
+            self.assertEqual(resp.status_code, 200, bad)
+            self.assertIn("Please choose a role.", resp.get_data(as_text=True))
+            resp = client.post("/settings/users/accounts/add", data={
+                "username": f"new{len(bad)}", "password": "longenough1", "role_id": bad}, follow_redirects=True)
+            self.assertEqual(resp.status_code, 200, bad)
+            resp = client.post("/settings/users/accounts/add", data={
+                "sign_in": "ad", "username": "CORP\\someone", "role_id": bad}, follow_redirects=True)
+            self.assertEqual(resp.status_code, 200, bad)
+        conn = get_connection()
+        try:
+            self.assertEqual(conn.execute("SELECT role_id FROM accounts WHERE id = ?", (other,)).fetchone()[0],
+                             self.admin_role_id)
+            self.assertEqual(conn.execute(
+                "SELECT COUNT(*) FROM accounts a LEFT JOIN roles r ON r.id = a.role_id WHERE r.id IS NULL"
+            ).fetchone()[0], 0)
+            self.assertEqual(conn.execute("SELECT COUNT(*) FROM accounts").fetchone()[0], 2)
+        finally:
+            conn.close()
+        # a real role still works
+        viewer = _role_id(get_connection(), "Viewer")
+        client.post(f"/settings/users/accounts/{other}/role", data={"role_id": str(viewer)})
+        conn = get_connection()
+        try:
+            self.assertEqual(conn.execute("SELECT role_id FROM accounts WHERE id = ?", (other,)).fetchone()[0], viewer)
+        finally:
+            conn.close()
+
     def test_second_admin_allows_deactivation(self):
         create_account("secondadmin", "correcthorse7", self.admin_role_id)
 

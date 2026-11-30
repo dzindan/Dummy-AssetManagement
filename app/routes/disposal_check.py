@@ -20,7 +20,7 @@ from ..auth import current_username
 from ..db import get_connection
 from ..disposal import RESULTS, check_items, list_checks, load_check, read_disposal_list, save_check
 from ..exports import build_workbook, dated_download_name, send_workbook
-from ..paths import get_uploads_dir, safe_filename, file_in
+from ..paths import get_uploads_dir, safe_filename, file_in, remove_upload
 
 bp = Blueprint("disposal_check", __name__, url_prefix="/disposal-check")
 
@@ -47,11 +47,16 @@ def index():
         stored = _PREFIX + uuid.uuid4().hex + ext
         path = os.path.join(get_uploads_dir(), stored)
         upload.save(path)
+        problem = ""
         try:
             items, notes = read_disposal_list(path)
         except Exception as exc:  # noqa: BLE001 - a broken/encrypted file is reported, not a 500
-            os.remove(path)
-            flash(f"Could not read that file: {exc}", "error")
+            problem = str(exc)
+        if problem:
+            # removed only here, after the except block: its exception's traceback still holds the reader
+            # that holds the file open
+            remove_upload(path)
+            flash(f"Could not read that file: {problem}", "error")
             return redirect(url_for("disposal_check.index"))
         conn = get_connection()
         try:

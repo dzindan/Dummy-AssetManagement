@@ -602,7 +602,7 @@
     <button type="submit" class="secondary">Open Data Folder</button>
   </form>
   {% if data_dir != default_data_dir or (data_dir_status and data_dir_status.is_fallback) %}
-  <form method="post" action="{{ url_for('settings.reset_data_location') }}" style="display:inline-block;" onsubmit="return confirm('Reset to the default location? Files already in {{ data_dir_status.configured_path or data_dir }} stay there - you will need to move them back manually if you want to keep using them.');">
+  <form method="post" action="{{ url_for('settings.reset_data_location') }}" style="display:inline-block;" data-confirm="Reset to the default location? Files already in {{ data_dir_status.configured_path or data_dir }} stay there - you will need to move them back manually if you want to keep using them.">
     <button type="submit" class="secondary">Reset to Default</button>
   </form>
   {% endif %}

@@ -167,6 +167,22 @@ class DisposalCheckTests(unittest.TestCase):
                                 content_type="multipart/form-data", follow_redirects=True)
         self.assertIn(b"Could not read that file", resp.data)
 
+    def test_a_broken_xlsx_is_reported_and_removed(self):
+        """2026-11-29: a zip with broken XML made openpyxl fail with the file still open - removing it
+        raised PermissionError on Windows: a 500 instead of "Could not read that file"."""
+        import zipfile
+
+        from app.paths import get_uploads_dir
+        broken = io.BytesIO()
+        with zipfile.ZipFile(broken, "w") as z:
+            z.writestr("[Content_Types].xml", "<not xml")
+        before = set(os.listdir(get_uploads_dir()))
+        resp = self.client.post("/disposal-check/", data={"file": (io.BytesIO(broken.getvalue()), "list.xlsx")},
+                                content_type="multipart/form-data", follow_redirects=True)
+        self.assertEqual(resp.status_code, 200)
+        self.assertIn(b"Could not read that file", resp.data)
+        self.assertEqual(set(os.listdir(get_uploads_dir())) - before, set())
+
 
 if __name__ == "__main__":
     unittest.main()

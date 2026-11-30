@@ -184,7 +184,7 @@
           <button type="submit">Save Permissions</button>
         </div>
       </form>
-      <form method="post" action="{{ url_for('user_admin.delete_role', role_id=r['id']) }}" onsubmit="return confirm('Delete role {{ r['name'] }}?');" style="margin-top:0.5rem;">
+      <form method="post" action="{{ url_for('user_admin.delete_role', role_id=r['id']) }}" data-confirm="Delete role {{ r['name'] }}?" style="margin-top:0.5rem;">
         <button type="submit" class="danger">Delete Role</button>
       </form>
     {% endif %}

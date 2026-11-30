@@ -735,30 +735,24 @@ def find_current_duplicate_serials(conn):
     come from two different branches' files both listing the same serial,
     or drift between separately-timed monthly imports. Returns
     [{"serial": ..., "rows": [...]}], one entry per duplicated serial."""
-    sql = f"""
-    WITH cur AS ({CURRENT_ASSETS_CTE})
-    SELECT UPPER(serial_tag) AS norm_serial, COUNT(*) AS cnt
+    # One query (2026-11-29): it used to run the current-assets CTE again for every duplicated
+    # serial - 157 serials on the real data = 27 s for the page and again for its export (0.2 s now).
+    # MATERIALIZED: the CTE is worked out once though it's read twice.
+    rows = conn.execute(f"""
+    WITH cur AS MATERIALIZED ({CURRENT_ASSETS_CTE}),
+    dup AS (SELECT UPPER(serial_tag) AS norm FROM cur WHERE serial_tag != ''
+            GROUP BY UPPER(serial_tag) HAVING COUNT(*) > 1)
+    SELECT cur.*, b.eng_name AS branch_eng_name
     FROM cur
-    WHERE serial_tag != ''
-    GROUP BY UPPER(serial_tag)
-    HAVING COUNT(*) > 1
-    ORDER BY norm_serial
-    """
-    dupes = conn.execute(sql).fetchall()
-
+    JOIN dup ON dup.norm = UPPER(cur.serial_tag)
+    LEFT JOIN branches b ON b.branch_no = cur.branch_no
+    ORDER BY UPPER(cur.serial_tag), cur.id
+    """).fetchall()
     results = []
-    for d in dupes:
-        rows = conn.execute(
-            f"""
-            WITH cur AS ({CURRENT_ASSETS_CTE})
-            SELECT cur.*, b.eng_name AS branch_eng_name
-            FROM cur
-            LEFT JOIN branches b ON b.branch_no = cur.branch_no
-            WHERE UPPER(cur.serial_tag) = ?
-            """,
-            (d["norm_serial"],),
-        ).fetchall()
-        results.append({"serial": rows[0]["serial_tag"] if rows else d["norm_serial"], "rows": rows})
+    for r in rows:
+        if not results or results[-1]["rows"][0]["serial_tag"].upper() != r["serial_tag"].upper():
+            results.append({"serial": r["serial_tag"], "rows": []})
+        results[-1]["rows"].append(r)
     return results
 
 

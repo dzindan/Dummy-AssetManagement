@@ -28,3 +28,6 @@ HAND OVER FORM*.docx
 # Editor/OS cruft
 .DS_Store
 Thumbs.db
+# DB copies taken for offline fixes (real data), e.g. Database_2711/ and its zip
+Database_*/
+Database_*.zip

@@ -2225,6 +2225,39 @@ concurrency.
   Chrome with a ReportingObserver: no violation on 12 pages.
 - `tests/test_netguard.py`.
 
+### Whole-app review (2026-11-29, v2026-11-29.1)
+
+Every GET page as Admin / Editor / Viewer on a copy of the real data, every POST route with empty and junk
+forms, every page with junk query values (network / AD / CUCM / data-folder routes left out). Found and fixed:
+
+- **Duplicate Check** (`queries.find_current_duplicate_serials`): one query (`WITH cur AS MATERIALIZED`)
+  instead of the current-assets CTE again per duplicated serial - 27-30 s -> 0.2 s on the real data (157
+  serials), same rows; inside a serial the rows are ordered by id. `tests/test_duplicates.py`.
+- **Hand-over form**: `tpl.render(ctx, autoescape=True)` - docxtpl writes values into the XML as they are:
+  "IT & OPS" lost its "&", "<VAN>" became an XML element, serial "SN<1>" printed "SN1>". Every context value is
+  plain text (the boxes are characters). `test_handover.test_text_with_xml_characters_comes_out_as_typed`.
+- **Confirm before delete**: `<form data-confirm="...">` + one capture-phase listener in `app.js`, instead of
+  `onsubmit="return confirm('... {{ value }} ...')"` - the browser decodes `&#39;` back to a quote before the
+  script runs, so a serial like O'NEIL deleted the asset without asking, and a crafted one in an imported
+  report ran script. `test_duplicates.test_no_template_value_inside_inline_script` keeps `{{` out of every
+  `on...=` attribute. Checked in Chrome (cancel keeps, OK deletes).
+- **`dom_utils.escapeHtml`** escapes `"` and `'` too: `trend_chart.js` puts device / branch names into
+  `aria-label="..."`.
+- **Network Check / CUCM "Update"** (`apply_updates`): only the rows that scan matched (Network Check: the
+  asset ids in the scan's snapshot for that IP; CUCM: `scan_id` required, the asset that scan matched, and
+  the value CUCM gave) - any asset id and value used to be written, so "Network Check" alone could change any
+  branch's assets. Malformed JSON items are skipped, not a 500. `tests/test_cucm_apply.py`, `test_scans_p5`.
+- **CCTV Dashboard export**: the "By Month" sheet goes through `exports._append` - a branch name starting with
+  "=" became a formula.
+- **Accounts**: `user_admin._existing_role_id` - a non-number role gave a 500, an id with no role behind it
+  was saved (the account then matched no role). **`listing.parse_page`** caps at `MAX_PAGE` - a huge
+  `?page=` overflowed SQLite's OFFSET (500).
+- Second pass (v2026-11-29.2): a Viewer posting to every POST route (forms and JSON, real ids) and opening
+  every GET page leaves data.db unchanged; broken files to every upload route. One 500: a broken .xlsx on
+  Disposal Check - openpyxl failed with the file still open and `os.remove` raised PermissionError. Uploads
+  are removed with `paths.remove_upload` (gc + retry, else logged), and Disposal Check removes only after its
+  except block (the exception's traceback holds the reader). `test_a_broken_xlsx_is_reported_and_removed`.
+
 ## 8. Known limitations
 
 - **Login + role-based permissions.** The app requires a login (`app/auth.py`,

@@ -842,3 +842,16 @@ document.addEventListener("DOMContentLoaded", function () {
     });
   });
 })();
+
+// <form data-confirm="..."> asks before submitting (2026-11-29). The text is an HTML attribute, read
+// as plain text - the inline onsubmit="return confirm('... {{ value }} ...')" it replaces broke on a
+// value with a quote: a serial like O'NEIL deleted the asset WITHOUT asking, and a crafted one in an
+// imported report could run script. Capture phase: asked before any other submit handler runs.
+document.addEventListener("submit", function (event) {
+  const form = event.target;
+  const text = form && form.getAttribute && form.getAttribute("data-confirm");
+  if (text && !window.confirm(text)) {
+    event.preventDefault();
+    event.stopImmediatePropagation();
+  }
+}, true);

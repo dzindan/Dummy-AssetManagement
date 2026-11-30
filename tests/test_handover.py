@@ -157,6 +157,26 @@ class HandoverQrTests(HandoverDateStampingTests):
         segno.make_qr(payload, error="m").save(expected, kind="png", scale=10, border=2)
         self.assertEqual(image_bytes, expected.getvalue())
 
+    def test_text_with_xml_characters_comes_out_as_typed(self):
+        """2026-11-29: docxtpl doesn't escape by default - "IT & OPS" lost its "&", "<VAN>" became an
+        XML element, serial "SN<1>" printed as "SN1>"."""
+        import zipfile
+
+        from docx import Document
+
+        from app.handover import render_handover_docx
+        data = {"ict_rep_name": "IT & OPS", "receiving_name": "NGUYEN <VAN> A", "receiving_dept": "R&D",
+                "receiving_title": "A > B", "user_no": "1001", "ho_type": "ASSIGNMENT", "reason": "NEWCOMER",
+                "assets": [{"equipment_name": "PC & LCD", "qty": 1, "serial_number": "SN<1>", "status": "NEW"}]}
+        path = render_handover_docx(data, 1)
+        doc = Document(path)
+        text = "\n".join([p.text for p in doc.paragraphs]
+                         + [c.text for t in doc.tables for r in t.rows for c in r.cells])
+        for typed in ("IT & OPS", "NGUYEN <VAN> A", "PC & LCD", "SN<1>"):
+            self.assertIn(typed, text)
+        xml = zipfile.ZipFile(path).read("word/document.xml").decode("utf-8")
+        self.assertNotIn("<VAN>", xml)
+
     def test_history_and_success_show_form_number(self):
         resp = self._generate("2026-03-15")
         rec = self._record()

@@ -268,3 +268,22 @@ def file_in(folder: str, name: str | None) -> str | None:
 
 def get_handover_template_path() -> str:
     return os.path.join(get_bundle_dir(), "templates_docx", "handover_template.docx")
+
+
+def remove_upload(path: str) -> None:
+    """Remove an uploaded file once it's done with (2026-11-29). A reader that failed half-way can still hold it
+    open (openpyxl on a broken .xlsx: its zip opened, its XML not) and Windows won't delete an open file - that
+    PermissionError used to be a 500 / hide the real error. Collected, the reader lets go; still held: left in
+    the uploads folder and logged, never raised."""
+    import gc
+    import logging
+
+    for _ in range(2):
+        try:
+            os.remove(path)
+            return
+        except FileNotFoundError:
+            return
+        except OSError:
+            gc.collect()
+    logging.getLogger(__name__).warning("Could not remove upload %s", path)

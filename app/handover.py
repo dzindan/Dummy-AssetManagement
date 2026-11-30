@@ -188,7 +188,10 @@ def render_handover_docx(data: dict, record_id: int) -> str:
     _add_header_qr(
         tpl.get_docx(), qr_payload(record_id, ho_date, data.get("user_no"), ho_type), number
     )
-    tpl.render(ctx)
+    # autoescape (2026-11-29): docxtpl puts values into the XML as they are - "IT & OPS" lost its "&",
+    # "NGUYEN <VAN> A" became an XML element (Word showed "NGUYEN  A") and serial "SN<1>" came out "SN1>".
+    # Every value here is plain text (the boxes are characters), so all of it is escaped.
+    tpl.render(ctx, autoescape=True)
 
     safe_user = "".join(c for c in str(data.get("user_no") or "unknown") if c.isalnum()) or "unknown"
     filename = f"HANDOVER_{number}_{safe_user}_{now.strftime('%Y%m%d_%H%M%S')}.docx"

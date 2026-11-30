@@ -39,7 +39,7 @@
         <td>{{ row['status'] }}</td>
         <td>
           <a class="btn secondary" href="{{ url_for('asset_edit.edit', asset_id=row['id'], next=url_for('asset_edit.duplicates')) }}">Edit #{{ row['id'] }}</a>
-          <form method="post" action="{{ url_for('asset_edit.delete', asset_id=row['id']) }}" style="display:inline;" onsubmit="return confirm('Delete asset #{{ row['id'] }} ({{ row['device_name'] }}, {{ d.serial }})? This cannot be undone.');">
+          <form method="post" action="{{ url_for('asset_edit.delete', asset_id=row['id']) }}" style="display:inline;" data-confirm="Delete asset #{{ row['id'] }} ({{ row['device_name'] }}, {{ d.serial }})? This cannot be undone.">
             <input type="hidden" name="next" value="{{ url_for('asset_edit.duplicates') }}">
             <button type="submit" class="danger">Delete</button>
           </form>

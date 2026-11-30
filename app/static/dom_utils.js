@@ -5,5 +5,8 @@
 function escapeHtml(str) {
   const div = document.createElement("div");
   div.textContent = str ?? "";
-  return div.innerHTML;
+  // innerHTML escapes & < > only: quotes too (2026-11-29), or a value put in an attribute
+  // (trend_chart.js's aria-label="...", which holds a device / branch name from an imported report)
+  // could end the attribute and add one of its own, e.g. onmouseover.
+  return div.innerHTML.replace(/"/g, "&quot;").replace(/'/g, "&#39;");
 }

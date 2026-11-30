@@ -89,8 +89,13 @@ class NetworkCheckTests(Base):
     def test_update_records_who_applied_it(self):
         conn = get_connection()
         try:
-            conn.execute("PRAGMA foreign_keys = OFF")  # a bare row, no import batch behind it
-            conn.execute("INSERT INTO asset_items (id, batch_id, asset_key, serial_tag) VALUES (900, 1, 'k', 'OLD1')")
+            # a current asset at the scanned IP (2026-11-29: an update only reaches the rows the scan matched)
+            conn.execute("INSERT INTO import_batches (id, imported_at, kind, period) "
+                         "VALUES (1, datetime('now'), 'asset_report', '2026-01')")
+            conn.execute("INSERT INTO asset_items (id, batch_id, asset_key, branch_no, ip, serial_tag) "
+                         "VALUES (900, 1, 'k', '8001', '10.0.0.1', 'OLD1')")
+            conn.execute("INSERT INTO asset_items (id, batch_id, asset_key, branch_no, ip, serial_tag) "
+                         "VALUES (901, 1, 'k2', '8002', '10.9.9.9', 'OTHER1')")
             conn.commit()
         finally:
             conn.close()
@@ -99,8 +104,13 @@ class NetworkCheckTests(Base):
             sid = self.start("ann").get_json()["scan_id"]
             self.assertTrue(_wait(lambda: not network_check.running_scans()))
         resp = self.clients["ann"].post(f"/network-check/scan/{sid}/apply", json={"updates": [
-            {"ip": "10.0.0.1", "field": "pc_serial", "asset_ids": [900], "value": "live1"}]})
-        self.assertEqual(len(resp.get_json()["applied"]), 1)
+            {"ip": "10.0.0.1", "field": "pc_serial", "asset_ids": [900, 901], "value": "live1"},
+            "junk", {"ip": 5, "field": ["x"], "asset_ids": "900"}]})
+        self.assertEqual(resp.status_code, 200)
+        # 901 isn't at that IP in this scan: never written (any asset id used to be taken)
+        self.assertEqual([a["asset_id"] for a in resp.get_json()["applied"]], [900])
+        for bad in ([1, 2], {"updates": "x"}, "text"):
+            self.assertEqual(self.clients["ann"].post(f"/network-check/scan/{sid}/apply", json=bad).status_code, 200)
         conn = get_connection()
         try:
             row = conn.execute("SELECT applied_by, new_value FROM logsdb.network_check_log").fetchone()

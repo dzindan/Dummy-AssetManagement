@@ -36,12 +36,15 @@ def as_of_month(conn) -> tuple[str, list[str]]:
     return as_of, periods
 
 
+MAX_PAGE = 1_000_000   # far past any real list; a bigger number overflowed SQLite's OFFSET (500, 2026-11-29)
+
+
 def parse_page() -> int:
     try:
         value = int(request.args.get("page", 1))
     except (TypeError, ValueError):
         return 1
-    return max(value, 1)
+    return min(max(value, 1), MAX_PAGE)
 
 
 def pagination_qs() -> str:

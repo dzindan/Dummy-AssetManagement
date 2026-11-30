@@ -124,6 +124,36 @@ class CctvDashboardRenderTests(unittest.TestCase):
         self.assertIn('<span style="color:var(--danger);">-2</span>', body)
         self.assertIn('<span style="color:var(--danger);">-16.00</span>', body)
 
+    def test_export_never_writes_a_formula_from_report_text(self):
+        """2026-11-29: the "By Month" sheet wrote the branch name with ws.append - a report's name
+        starting with "=" became a formula in the download."""
+        from app.db import get_connection
+        evil = '=HYPERLINK("http://x","BRANCH")'
+        conn = get_connection()
+        try:   # a branch list whose name starts with "=" (the IDFromAither file is outside data too)
+            conn.execute("INSERT INTO branches (branch_no, eng_name, updated_at) VALUES ('8001', ?, 'x')", (evil,))
+            conn.commit()
+        finally:
+            conn.close()
+        path = os.path.join(self.tmpdir, "report.xlsx")
+        _build_cctv_workbook(path, evil)
+        report = openpyxl.load_workbook(path)   # as text in the report, like a branch typing it (not a formula)
+        for row in report.active.iter_rows():
+            for c in row:
+                if isinstance(c.value, str) and c.value.startswith("="):
+                    c.data_type = "s"
+        report.save(path)
+        reports = import_asset_report(path, source_label="report.xlsx", period="2026-03")
+        self.assertEqual(reports[0].error, "")
+        resp = self.client.get("/cctv/dashboard/export-compare?year=2026")
+        self.assertEqual(resp.status_code, 200)
+        wb = openpyxl.load_workbook(io.BytesIO(resp.data))
+        formulas = [(ws.title, c.coordinate) for ws in wb.worksheets for row in ws.iter_rows() for c in row
+                    if c.data_type == "f"]
+        self.assertEqual(formulas, [])
+        texts = [c.value for ws in wb.worksheets for row in ws.iter_rows() for c in row if isinstance(c.value, str)]
+        self.assertTrue(any(t.upper().startswith("=HYPERLINK") for t in texts), texts[:20])
+
     def test_export_compare_has_current_and_by_month_sheets(self):
         path = os.path.join(self.tmpdir, "report.xlsx")
         _build_cctv_workbook(path, "Test Branch")

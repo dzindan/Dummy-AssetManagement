@@ -11,6 +11,7 @@ from ..cctv_metrics import build_month_metrics_by_branch, summarize_by_period, s
 from ..charts import per_series_trend_payloads, trend_chart_payload
 from ..db import get_connection
 from ..exports import (
+    _append,
     add_solo_item_charts,
     add_trend_line_chart,
     build_workbook,
@@ -197,7 +198,9 @@ def export_compare():
         for period, cell in zip(month_periods, b["month_cells"]):
             if cell is None:
                 continue
-            month_ws.append(
+            # through exports._append: a branch name from an imported report starting with "=" stays text
+            _append(
+                month_ws,
                 [
                     b["display_name"], period,
                     cell["recorder_count"], cell["recorder_delta"],

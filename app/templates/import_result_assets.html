@@ -88,7 +88,7 @@
           <td>{{ row['status'] }}</td>
           <td>
             <a class="btn secondary" href="{{ url_for(edit_bp + '.edit', asset_id=row['id'], next=request.full_path) }}">Edit #{{ row['id'] }}</a>
-            <form method="post" action="{{ url_for(edit_bp + '.delete', asset_id=row['id']) }}" style="display:inline;" onsubmit="return confirm('Delete #{{ row['id'] }} ({{ row['device_name'] }}, {{ d.serial }})? This cannot be undone.');">
+            <form method="post" action="{{ url_for(edit_bp + '.delete', asset_id=row['id']) }}" style="display:inline;" data-confirm="Delete #{{ row['id'] }} ({{ row['device_name'] }}, {{ d.serial }})? This cannot be undone.">
               <input type="hidden" name="next" value="{{ request.full_path }}">
               <button type="submit" class="danger">Delete</button>
             </form>
