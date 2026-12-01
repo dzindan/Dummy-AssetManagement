@@ -185,7 +185,9 @@ class AuditFixTests(Base):
         self.assertNotIn("S3cret-AXL!", html)
         self.assertIn("Saved - leave blank to keep it", html)
         self.client.post("/settings/cucm", data={"ip": "10.0.0.5", "axluser": "axl", "axlpassword": ""})
-        self.assertEqual(get_setting("cucm_axlpassword"), "S3cret-AXL!")
+        from app.cucm import get_cucm_config
+        self.assertEqual(get_cucm_config()["axlpassword"], "S3cret-AXL!")
+        self.assertIsNone(get_setting("cucm_axlpassword"))   # never in clear text (test_cucm_secret.py)
 
     def test_diff_report_name_cant_leave_its_folder(self):
         from app.routes import import_data

@@ -10,10 +10,13 @@ config file, so they're editable from Settings like everything else here.
 
 from __future__ import annotations
 
+import base64
+import ctypes
 import datetime as dt
 import hashlib
 import re
 import ssl
+from ctypes import wintypes
 from concurrent.futures import ThreadPoolExecutor
 
 import requests
@@ -25,7 +28,7 @@ from zeep.cache import SqliteCache
 from zeep.transports import Transport
 
 from . import netguard
-from .db import get_connection, get_setting_on, log_activity, set_setting_on
+from .db import delete_setting, get_connection, get_setting_on, log_activity, set_setting_on
 
 CUCM_PORT = 8443
 # CUCM's own certificate, trusted on the first scan (CUCM's is usually
@@ -49,13 +52,77 @@ DEFAULT_SCAN_PREFIXES = ["0*", "1*", "2*", "3*", "4*", "5*", "6*", "7*", "8*", "
 CUCM_SETTING_KEYS = ("ip", "axluser", "axlpassword", "riswsdl", "scan_prefixes")
 
 
+# --- the AXL password: never in clear text (user, 2026-12-01) -----------------------------------------------
+# It used to be in settings.json - the shared data folder, and every data backup / export zip. Now it is
+# kept DPAPI-encrypted in local_settings.json (this PC's, never in a backup): encrypted for this machine
+# (CRYPTPROTECT_LOCAL_MACHINE), so the server's own account - a scheduled task, maybe without a loaded
+# profile - can read it, but a copy of the file on another PC can't. A clear-text one (an older version,
+# or a settings.json from a backup) is moved over on first read and removed. Another PC that shares the
+# data folder enters the password once itself.
+AXL_PASSWORD_PLAIN = "cucm_axlpassword"      # the old clear-text key, never written now
+AXL_PASSWORD_KEY = "cucm_axlpassword_enc"    # local_settings.json: "dpapi:" + base64
+
+
+class _Blob(ctypes.Structure):
+    _fields_ = [("cbData", wintypes.DWORD), ("pbData", ctypes.POINTER(ctypes.c_char))]
+
+
+def _dpapi(data: bytes, protect: bool) -> bytes:
+    """CryptProtectData (this machine) / CryptUnprotectData. Raises OSError."""
+    crypt32, kernel32 = ctypes.windll.crypt32, ctypes.windll.kernel32
+    buf = ctypes.create_string_buffer(data, len(data))
+    src = _Blob(len(data), ctypes.cast(buf, ctypes.POINTER(ctypes.c_char)))
+    out = _Blob()
+    if protect:  # CRYPTPROTECT_UI_FORBIDDEN | CRYPTPROTECT_LOCAL_MACHINE
+        ok = crypt32.CryptProtectData(ctypes.byref(src), "Asset Management Tool", None, None, None, 0x1 | 0x4,
+                                      ctypes.byref(out))
+    else:
+        ok = crypt32.CryptUnprotectData(ctypes.byref(src), None, None, None, None, 0x1, ctypes.byref(out))
+    if not ok:
+        raise OSError(ctypes.GetLastError(), "DPAPI failed")
+    try:
+        return ctypes.string_at(out.pbData, out.cbData)
+    finally:
+        kernel32.LocalFree(out.pbData)
+
+
+def save_axl_password(conn, password: str) -> None:
+    """Encrypted into local_settings.json ('' = none); any clear-text one removed."""
+    if password:
+        stored = "dpapi:" + base64.b64encode(_dpapi(password.encode("utf-8"), protect=True)).decode("ascii")
+        set_setting_on(conn, AXL_PASSWORD_KEY, stored)
+    else:
+        delete_setting(AXL_PASSWORD_KEY)
+    delete_setting(AXL_PASSWORD_PLAIN)
+
+
+def axl_password(conn=None) -> str:
+    """The AXL password; '' when none, or when this PC can't decrypt it (a local_settings.json copied
+    from another PC)."""
+    plain = get_setting_on(conn, AXL_PASSWORD_PLAIN, "") or ""
+    if plain:   # an older version's / a restored backup's: encrypted now
+        try:
+            save_axl_password(conn, plain)
+        except OSError:
+            pass
+        return plain
+    stored = get_setting_on(conn, AXL_PASSWORD_KEY, "") or ""
+    if not stored.startswith("dpapi:"):
+        return ""
+    try:
+        return _dpapi(base64.b64decode(stored[6:]), protect=False).decode("utf-8")
+    except (OSError, ValueError):
+        return ""
+
+
 def get_cucm_config() -> dict:
     """Exactly what's stored in settings, with no fallback/derivation
     applied - what Settings shows/edits, as opposed to _effective_riswsdl()'s
-    derived URL when none is explicitly set."""
+    derived URL when none is explicitly set. The AXL password decrypted."""
     conn = get_connection()
     try:
-        return {key: get_setting_on(conn, f"cucm_{key}", "") or "" for key in CUCM_SETTING_KEYS}
+        return {key: (axl_password(conn) if key == "axlpassword" else get_setting_on(conn, f"cucm_{key}", "") or "")
+                for key in CUCM_SETTING_KEYS}
     finally:
         conn.close()
 

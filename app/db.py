@@ -27,7 +27,8 @@ REPORT_SOURCE_HO = "HO"
 # import_batches.branch_hint of every HO consolidated report batch.
 HO_REPORT_HINT = "HO Monthly Report"
 
-LOCAL_SETTING_KEYS = frozenset({"secret_key", "asset_reports_folder", "id_files_folder", "aal_db_path"})
+LOCAL_SETTING_KEYS = frozenset({"secret_key", "asset_reports_folder", "id_files_folder", "aal_db_path",
+                                "cucm_axlpassword_enc"})
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS branches (
@@ -1416,6 +1417,15 @@ def set_setting_on(conn, key: str, value: str) -> None:
 
 def set_setting(key: str, value: str) -> None:
     set_setting_on(None, key, value)
+
+
+def delete_setting(key: str) -> None:
+    """The key gone from its settings file (not just set to "")."""
+    path = _setting_path_for(key)
+    data = read_json(path)
+    if key in data:
+        del data[key]
+        write_json_atomic(path, data)
 
 
 def log_import(conn, kind: str, source_file: str, rows_processed: int | None = None,

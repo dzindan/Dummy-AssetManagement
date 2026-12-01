@@ -199,7 +199,12 @@ computers on the same office network.
     request limit. Connection details (CUCM IP, AXL username/password,
     optional local WSDL path, auto-split ranges) live in Settings → CUCM
     Connection - the AXL password is never written in plaintext to the
-    Activity Log, only that it changed.
+    Activity Log, only that it changed, nor stored in clear text: since
+    2026-12-01 (user) it is DPAPI-encrypted for this machine in
+    local_settings.json (`cucm_axlpassword_enc`, `cucm.save_axl_password` /
+    `axl_password`), never in settings.json or a backup; a clear-text one
+    (older version, restored backup) is encrypted and removed at start /
+    first read; a PC sharing the data folder enters it once itself.
 23. **CCTV tracking**: a branch's monthly asset report file often has a
     separate CCTV sheet (DVRs/recorders and monitors, with camera count,
     HDD count, HDD capacity, location). Importing the file picks it up
@@ -1624,10 +1629,11 @@ Everything the app writes — the databases, settings, generated hand-over
                         ATTACH DATABASE inside get_connection(), so every
                         existing write transaction spans both unchanged
   settings.json         portable settings: ict_rep_name, ict_rep_id,
-                         cucm_ip, cucm_axluser, cucm_axlpassword,
+                         cucm_ip, cucm_axluser,
                          cucm_riswsdl, cucm_scan_prefixes
   local_settings.json    machine-local: secret_key, asset_reports_folder,
-                          id_files_folder — always at this fixed default
+                          id_files_folder, aal_db_path, cucm_axlpassword_enc (DPAPI),
+                          — always at this fixed default
                           location, never in a redirected data folder,
                           never moved or copied (see below)
   handovers\   (every generated hand-over form)
@@ -2070,7 +2076,8 @@ people keep working, rows still only in `-wal` included, each one
 - It never holds `local_settings.json` (the server's secret key), the rest
   of `exports/` (one-off downloads), or the rest of `uploads/` (workbooks
   waiting for an import to be confirmed).
-- It does hold password hashes and settings.json's CUCM AXL password, so
+- It does hold password hashes (the CUCM AXL password no longer: it is
+  DPAPI-encrypted in local_settings.json since 2026-12-01), so
   the backup folder should be readable only by admins and the service
   account.
 - The source is opened read-only (`?mode=ro`). It falls back to a normal

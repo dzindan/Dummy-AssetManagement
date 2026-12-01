@@ -90,6 +90,12 @@ def create_app(csrf: bool = True) -> Flask:
     except Exception as exc:  # noqa: BLE001 - see comment above
         db_error = str(exc)
     app.config["DB_INIT_ERROR"] = db_error
+    if not db_error:
+        try:  # a clear-text CUCM password (an older version) encrypted at once, not at the next scan
+            from .cucm import axl_password
+            axl_password()
+        except Exception:  # noqa: BLE001 - never stops the app; the next read tries again
+            pass
 
     if db_error:
         # Can't touch the DB at all, so don't try to read/persist the signing

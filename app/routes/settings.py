@@ -13,7 +13,8 @@ from ..auth import (
     require_permission,
     set_security_question,
 )
-from ..cucm import CUCM_SETTING_KEYS, cert_pin, check_cucm_settings, forget_cert_pin, get_cucm_config
+from ..cucm import (CUCM_SETTING_KEYS, axl_password, cert_pin, check_cucm_settings, forget_cert_pin,
+                    get_cucm_config, save_axl_password)
 from ..db import (
     backfill_unmapped,
     get_connection,
@@ -277,7 +278,7 @@ def save_cucm():
         for key in CUCM_SETTING_KEYS:
             new_value = request.form.get(key, "").strip()
             setting_key = f"cucm_{key}"
-            old_value = get_setting_on(conn, setting_key, "")
+            old_value = axl_password(conn) if key == "axlpassword" else get_setting_on(conn, setting_key, "")
             if key == "axlpassword" and not new_value:
                 continue  # left blank = keep the saved password (the page never shows it)
             if new_value != old_value:
@@ -289,7 +290,10 @@ def save_cucm():
                     logged_old, logged_new = old_value, new_value
                 log_activity(conn, "settings", "Updated setting", performed_by=performed_by,
                              target=setting_key, field=setting_key, old_value=logged_old, new_value=logged_new)
-            set_setting_on(conn, setting_key, new_value)
+            if key == "axlpassword":
+                save_axl_password(conn, new_value)   # DPAPI, this PC's local settings (cucm.py)
+            else:
+                set_setting_on(conn, setting_key, new_value)
         new_ip = request.form.get("ip", "").strip()
         if request.form.get("forget_cert") or new_ip != old_ip:
             if cert_pin()["sha256"]:
