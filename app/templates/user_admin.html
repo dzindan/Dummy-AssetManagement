@@ -77,7 +77,7 @@
         <td>{% if a['auth_source'] == 'ad' %}AD{% if not a['ad_listed'] %} <span class="muted">(by group)</span>{% endif %}{% else %}App password{% endif %}</td>
         <td>
           <form method="post" action="{{ url_for('user_admin.set_account_role', account_id=a['id']) }}" style="margin:0; display:flex; gap:0.4rem; align-items:center;">
-            <select name="role_id" onchange="this.form.submit()">
+            <select name="role_id" onchange="this.form.submit()" style="min-width:7rem;">
               {% for r in roles %}
               <option value="{{ r['id'] }}" {{ 'selected' if r['id'] == a['role_id'] else '' }}>{{ r['name'] }}</option>
               {% endfor %}

@@ -4,6 +4,7 @@ stay unique past the 8-slot palette."""
 
 import unittest
 
+import tests._tmpclean  # noqa: E402,F401 - this run's temp folders are deleted when it ends
 from app import analytics
 from app.charts import PALETTE, _assign_colors, trend_chart_payload
 

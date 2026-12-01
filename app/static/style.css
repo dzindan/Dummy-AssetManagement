@@ -165,7 +165,8 @@ body {
 .content {
   flex: 1;
   width: 100%;
-  max-width: 1800px;
+  /* as wide as the window (user, 2026-11-30); wide tables scroll inside their panel (.table-scroll) */
+  min-width: 0;
   margin: 0 auto;
   padding: 1.75rem 2rem 2.5rem;
 }
@@ -186,6 +187,8 @@ h3 { font-size: 1.02rem; }
   display: grid;
   gap: 1.25rem;
 }
+/* a grid cell may shrink below its table's width - the table then scrolls inside (narrow window) */
+.grid > * { min-width: 0; }
 
 .grid-3 { grid-template-columns: repeat(3, 1fr); }
 .grid-2 { grid-template-columns: repeat(2, 1fr); }
@@ -370,7 +373,7 @@ table[data-resizable-table] th { position: relative; }
 
 label { display: block; font-size: 0.85rem; color: var(--muted); margin-bottom: 0.25rem; margin-top: 0.85rem; }
 
-input[type=text], input[type=number], input[type=date], input[type=month], input[type=file], select, textarea {
+input[type=text], input[type=password], input[type=number], input[type=date], input[type=month], input[type=file], select, textarea {
   width: 100%;
   padding: 0.5rem 0.6rem;
   border: 1px solid var(--border);
@@ -536,7 +539,9 @@ button.danger, .btn.danger { background: var(--danger); }
 .pill.pill-bulk { padding-left: 0.65rem; border-style: dashed; opacity: 1; }
 .pill:focus-visible { outline: 2px solid var(--brand); outline-offset: 2px; }
 
-.chart-wrap { position: relative; }
+/* The SVG keeps its 900x380 shape, so on a full-width 2560 px page it would
+   grow past 1000 px tall - cap the width (hover maths uses the real box). */
+.chart-wrap { position: relative; max-width: 1600px; margin-inline: auto; }
 .chart-wrap svg { width: 100%; height: auto; display: block; }
 
 /* Per-device mini-chart card title (TrendChart.initGrid): a single series
@@ -861,3 +866,6 @@ table[data-resizable-table] thead th:hover .col-resize-handle { background: rgba
 
 /* "As of month" view (templates/_as_of.html) */
 .as-of-banner { margin: 0 0 0.75rem; padding: 0.5rem 0.75rem; border-left: 3px solid var(--warn); background: var(--warn-bg); }
+
+/* a long path in a sentence wraps in a narrow window (table cells keep theirs whole) - like SG / MM */
+p code, li code { overflow-wrap: anywhere; }

@@ -27,7 +27,7 @@ REPORT_SOURCE_HO = "HO"
 # import_batches.branch_hint of every HO consolidated report batch.
 HO_REPORT_HINT = "HO Monthly Report"
 
-LOCAL_SETTING_KEYS = frozenset({"secret_key", "asset_reports_folder", "id_files_folder"})
+LOCAL_SETTING_KEYS = frozenset({"secret_key", "asset_reports_folder", "id_files_folder", "aal_db_path"})
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS branches (

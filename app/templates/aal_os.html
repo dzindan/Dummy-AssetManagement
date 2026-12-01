@@ -1,0 +1,72 @@
+{% extends "base.html" %}
+{% block title %}OS from AAL - Asset Management Tool{% endblock %}
+{% block content %}
+<h1>Network Check</h1>
+{% include "_network_tabs.html" %}
+<div class="panel">
+  <h2>Operating systems from AD Audit Log (AAL)</h2>
+  <p class="muted">
+    The same as <a href="{{ url_for('network_check.ad_os_page') }}">OS from AD</a>, but from what AAL already
+    keeps: every AD computer with its OS and the IP its DNS name leads to (AAL reads them with the AD users, and
+    the IPs from the DNS zone). Nothing is asked from AD or DNS here. Each computer is matched to a PC by
+    hostname (the name a scan read together with the serial), then by IP, then by a serial written in its AD
+    name / description - and replaces the last OS from AD / AAL read. A scan's own result is kept. AAL's file is
+    only read, never changed.
+  </p>
+  <form method="post" action="{{ url_for('network_check.read_aal') }}">
+    <p>AAL database: <code>{{ db_path }}</code></p>
+    <label><input type="checkbox" name="by_ip" value="1" checked> Match by IP</label>
+    <p class="muted" style="margin-top:0.3rem;">AAL's IP of a computer seen in the last 45 days (logged on, or
+      refreshed its DNS record) &rarr; the one current PC in use with that IP in the reports. A stale DNS
+      record or a wrong IP in a report puts the OS on another PC, so these show as "AD (by IP)", never
+      replace a scan, and an IP shared by several PCs or computers is skipped.</p>
+    <div class="actions"><button type="submit"{% if 'network_check' not in current_permissions %} disabled{% endif %}>Import from AAL's database</button></div>
+  </form>
+  {% for j in active_jobs %}
+  <p class="muted">Reading now: {{ j.label }} ({{ j.owner }})</p>
+  {% endfor %}
+</div>
+
+<div class="panel">
+  <h2>Or an Excel file exported from AAL</h2>
+  <p class="muted">For a computer this app can't reach AAL's database from: in AAL, AD Computers &gt;
+    Export to Excel (the "In AD now" list, any filter), then choose that file here. Disabled and deleted
+    computers in it are left out. The file has no DNS record times, so "seen lately" is by last logon only.
+    The file isn't kept.</p>
+  <form method="post" action="{{ url_for('network_check.read_aal_file') }}" enctype="multipart/form-data">
+    <label for="aal_file">AAL's AD Computers export (.xlsx)</label>
+    <input type="file" id="aal_file" name="file" accept=".xlsx,.xlsm" required>
+    <label><input type="checkbox" name="by_ip" value="1" checked> Match by IP</label>
+    <div class="actions"><button type="submit"{% if 'network_check' not in current_permissions %} disabled{% endif %}>Import file</button></div>
+  </form>
+</div>
+
+<div class="panel">
+  <h2>Where AAL's database is</h2>
+  <form method="post" action="{{ url_for('network_check.aal_os_path') }}">
+    <label for="aal_db_path">AAL's adaudit.db (or its folder)</label>
+    <input type="text" id="aal_db_path" name="aal_db_path" value="{{ saved_path }}" maxlength="400"
+           placeholder="empty = the AAL of the Windows account this app runs as">
+    <p class="muted" style="margin-top:0.3rem;">Empty = AAL on this computer, for the Windows account this app
+      runs as (its data folder, else <code>%LOCALAPPDATA%\ADAuditLog</code>) - in server mode, the server's.
+      Or a full path, e.g. <code>D:\AALData\adaudit.db</code> or <code>\\PC\share\adaudit.db</code>.
+      Only AAL's own database has the computers (not the aal-&lt;DC&gt;.db copies the DCs publish).</p>
+    <div class="actions"><button type="submit" class="secondary"{% if 'manage_settings' not in current_permissions %} disabled{% endif %}>Save path</button></div>
+  </form>
+</div>
+
+<div class="panel">
+  <h2>Coverage</h2>
+  <p class="muted">Current PCs, notebooks and server PCs by where their OS comes from.
+    {% if read_at %}Last AD / AAL read: {{ read_at }}.{% else %}Neither AD nor AAL has been read yet.{% endif %}</p>
+  <div class="table-scroll">
+  <table>
+    <thead><tr><th>OS source</th><th>PCs</th></tr></thead>
+    <tbody>
+      {% for label, n in coverage %}<tr><td>{{ label }}</td><td>{{ n }}</td></tr>{% endfor %}
+    </tbody>
+  </table>
+  </div>
+  <p><a href="{{ url_for('asset_edit.index', os=no_os) }}">Show the PCs with no OS in Manage Assets</a></p>
+</div>
+{% endblock %}

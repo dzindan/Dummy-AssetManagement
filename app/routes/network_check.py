@@ -23,6 +23,7 @@ from __future__ import annotations
 
 import datetime as dt
 import getpass
+import io
 import logging
 import os
 import threading
@@ -30,9 +31,9 @@ import uuid
 
 from flask import Blueprint, abort, current_app, flash, jsonify, redirect, render_template, request, url_for
 
-from .. import ad_os, asset_os, jobs
+from .. import aal_dns, ad_os, asset_os, jobs
 from ..auth import current_username, require_permission
-from ..db import get_connection, log_activity
+from ..db import get_connection, get_setting, log_activity, set_setting
 from ..exports import build_workbook, dated_download_name, match_text, send_workbook
 from ..paths import safe_filename
 from ..queries import get_branch, get_branches_with_current_assets, get_current_assets, os_coverage
@@ -646,17 +647,22 @@ def _read_ad(domain: str, by_ip: bool, owner: str) -> dict:
     finally:
         conn.close()
     found = ad_os.match(computers, hosts, pcs, by_ip)  # DNS may take minutes: no connection held
+    return _save_found(found, len(computers), "AD", "Read OS from AD", domain or "own domain", owner)
+
+
+def _save_found(found: dict, read: int, source: str, action: str, target: str, owner: str,
+                note: str = "") -> dict:
+    """The matches replace the last AD / AAL read (asset_os_ad); none = the last one is kept."""
     if not found:
-        return {"category": "error", "message": f"Read {len(computers)} computers from AD, but none could be matched "
-                                                 "to a PC. The last read was kept."}
+        return {"category": "error", "message": f"Read {read} computers from {source}, but none could be matched "
+                                                 f"to a PC. The last read was kept.{note}"}
     conn = get_connection()
     try:
         ad_os.save(conn, found)
         ways = [how for _c, how in found.values()]
         counts = ", ".join(f"{ways.count(k)} by {k}" for k in asset_os.AD_MATCH_LABELS)
-        message = f"Read {len(computers)} computers from AD, matched {len(found)} PCs ({counts})."
-        log_activity(conn, "Network Check", "Read OS from AD", owner, target=domain or "own domain",
-                     new_value=message)
+        message = f"Read {read} computers from {source}, matched {len(found)} PCs ({counts}).{note}"
+        log_activity(conn, "Network Check", action, owner, target=target, new_value=message)
         conn.commit()
     finally:
         conn.close()
@@ -688,20 +694,23 @@ def ad_job(job_id):
         return redirect(url_for("network_check.ad_os_page"))
     if job.owner != current_username():
         abort(404)
+    aal = job.kind == "aal_os"
     if not job.done:
         return render_template(
             "import_job.html", active_page="network_check", job=job,
             running=next((j for j in jobs.ad_runner.active() if j.status == "running"), None),
-            ahead=jobs.ad_runner.ahead_of(job), noun="scan", running_title="Reading Active Directory…",
-            waiting_title="Waiting to read AD…", back_name="Network Check > OS from AD",
+            ahead=jobs.ad_runner.ahead_of(job), noun="scan",
+            running_title="Reading the AAL database…" if aal else "Reading Active Directory…",
+            waiting_title="Waiting to read AAL…" if aal else "Waiting to read AD…",
+            back_name="Network Check > OS from AAL" if aal else "Network Check > OS from AD",
             status_url=url_for("network_check.ad_job_status", job_id=job.id),
             job_url=url_for("network_check.ad_job", job_id=job.id),
-            why_one_at_a_time="AD reads run one at a time.")
+            why_one_at_a_time="AD and AAL reads run one at a time.")
     if job.status == "error":
-        flash(f"Reading AD failed: {job.error}", "error")
+        flash(f"Reading {'AAL' if aal else 'AD'} failed: {job.error}", "error")
     else:
         flash(job.outcome["message"], job.outcome["category"])
-    return redirect(url_for("network_check.ad_os_page"))
+    return redirect(url_for("network_check.aal_os_page" if aal else "network_check.ad_os_page"))
 
 
 @bp.route("/ad-os/jobs/<int:job_id>/status")
@@ -711,3 +720,115 @@ def ad_job_status(job_id):
     if job is None or job.owner != current_username():
         return {"error": "not found"}, 404
     return {"status": job.status, "ahead": jobs.ad_runner.ahead_of(job)}
+
+
+# --- OS from AAL (app/aal_dns.py) - the same matching from AD Audit Log's database ----------------------
+
+
+@bp.route("/aal-os")
+def aal_os_page():
+    conn = get_connection()
+    try:
+        coverage = os_coverage(conn)
+        read_at = conn.execute("SELECT MAX(read_at) AS t FROM asset_os_ad").fetchone()["t"]
+    finally:
+        conn.close()
+    saved = get_setting(aal_dns.SETTING_KEY, "") or ""
+    return render_template("aal_os.html", active_page="network_check", coverage=coverage, read_at=read_at,
+                           saved_path=saved, db_path=aal_dns.resolve(saved), no_os=asset_os.NO_OS,
+                           active_jobs=jobs.ad_runner.active())
+
+
+@bp.route("/aal-os/path", methods=["POST"])
+@require_permission("manage_settings")
+def aal_os_path():
+    try:
+        path = aal_dns.normalize_path(request.form.get("aal_db_path", ""))
+    except ValueError as exc:
+        flash(str(exc), "error")
+        return redirect(url_for("network_check.aal_os_page"))
+    old = get_setting(aal_dns.SETTING_KEY, "") or ""
+    if path != old:
+        set_setting(aal_dns.SETTING_KEY, path)
+        conn = get_connection()
+        try:
+            log_activity(conn, "Settings", "AAL database path", current_username(), target=aal_dns.SETTING_KEY,
+                         old_value=old or "(this account's AAL)", new_value=path or "(this account's AAL)")
+            conn.commit()
+        finally:
+            conn.close()
+    target = aal_dns.resolve(path)
+    if os.path.isfile(target):
+        flash(f"AAL database: {target}", "success")
+    else:
+        flash(f"AAL database: {target} - there is no such file (yet): import will say so until AAL has "
+              "written it there.", "info")
+    return redirect(url_for("network_check.aal_os_page"))
+
+
+def _read_aal(saved_path: str, by_ip: bool, owner: str, upload: tuple[str, bytes] | None = None) -> dict:
+    """From AAL's database, or (upload = (file name, bytes)) from an Excel file AAL exported."""
+    try:
+        if upload:
+            computers, info = aal_dns.read_workbook(io.BytesIO(upload[1]))
+            info["path"] = upload[0]
+        else:
+            computers, info = aal_dns.read_computers(saved_path)
+    except aal_dns.AalReadError as exc:
+        return {"category": "error", "message": f"{exc} Nothing was changed."}
+    if not computers:
+        where = "That file has" if upload else "The AAL database has"
+        return {"category": "error", "message": f"{where} no enabled AD computers with an OS - in AAL press "
+                                                 "\"Re-read AD\" on its AD Computers page (then export again). "
+                                                 "Nothing was changed."}
+    note = f" AAL read AD at {info['ad_at'] or '?'}" + (f", DNS at {info['dns_at']}" if info["dns_at"] else "") + "."
+    if info["stale"]:
+        note += f" That is more than {aal_dns.STALE_HOURS} hours ago - re-read AD in AAL for newer data."
+    if by_ip and not info["with_ip"]:
+        note += " AAL has no IPs for them yet (its DNS lookup hasn't run) - only hostname / serial matches."
+    conn = get_connection()
+    try:
+        pcs, hosts = ad_os.current_pcs(conn), ad_os.scanned_hosts(conn)
+    finally:
+        conn.close()
+    found = ad_os.match(computers, hosts, pcs, by_ip, resolve=aal_dns.no_lookup)
+    return _save_found(found, len(computers), "the AAL file" if upload else "AAL",
+                       "Read OS from AAL file" if upload else "Read OS from AAL", info["path"], owner, note)
+
+
+@bp.route("/aal-os/read", methods=["POST"])
+@require_permission("network_check")
+def read_aal():
+    by_ip = request.form.get("by_ip") == "1"
+    owner = current_username()
+    if any(j.owner == owner for j in jobs.ad_runner.active()):
+        flash("You already have an AD / AAL read running.", "error")
+        return redirect(url_for("network_check.aal_os_page"))
+    saved = get_setting(aal_dns.SETTING_KEY, "") or ""
+    label = f"OS from AAL{'' if by_ip else ' (without IP)'}"
+    job = jobs.ad_runner.submit(current_app._get_current_object(), "aal_os", label, owner,
+                                lambda: _read_aal(saved, by_ip, owner),
+                                background=current_app.config.get("AD_READ_BACKGROUND", True))
+    return redirect(url_for("network_check.ad_job", job_id=job.id))
+
+
+
+@bp.route("/aal-os/read-file", methods=["POST"])
+@require_permission("network_check")
+def read_aal_file():
+    upload = request.files.get("file")
+    name = (upload.filename or "") if upload else ""
+    if not name or os.path.splitext(name)[1].lower() not in (".xlsx", ".xlsm"):
+        flash("Choose the Excel file (.xlsx) AAL exported from its AD Computers page.", "error")
+        return redirect(url_for("network_check.aal_os_page"))
+    data = upload.read()
+    by_ip = request.form.get("by_ip") == "1"
+    owner = current_username()
+    if any(j.owner == owner for j in jobs.ad_runner.active()):
+        flash("You already have an AD / AAL read running.", "error")
+        return redirect(url_for("network_check.aal_os_page"))
+    label = f"OS from AAL file {safe_filename(name, fallback='file')}{'' if by_ip else ' (without IP)'}"
+    job = jobs.ad_runner.submit(current_app._get_current_object(), "aal_os", label, owner,
+                                lambda: _read_aal("", by_ip, owner, (os.path.basename(name), data)),
+                                background=current_app.config.get("AD_READ_BACKGROUND", True))
+    return redirect(url_for("network_check.ad_job", job_id=job.id))

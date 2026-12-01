@@ -10,6 +10,7 @@ import tempfile
 import unittest
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+import tests._tmpclean  # noqa: E402,F401 - this run's temp folders are deleted when it ends
 
 from app.paths import file_in, find_moved_file  # noqa: E402
 

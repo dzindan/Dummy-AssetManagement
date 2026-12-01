@@ -199,7 +199,8 @@ def match(computers: list[dict], hosts: dict[str, str], pcs: list[tuple[str, str
         since = ((today or dt.date.today()) - dt.timedelta(days=IP_MATCH_DAYS)).isoformat()
         # Every recent computer is looked up, matched or not: one already
         # matched standing at an address rules that address out for another.
-        recent = [i for i, c in enumerate(computers) if c["logon"] >= since]
+        # Seen lately = logged on, or (AAL's rows, app/aal_dns.py) refreshed its DNS record.
+        recent = [i for i, c in enumerate(computers) if max(c["logon"], c.get("dns_ts", "")) >= since]
         with ThreadPoolExecutor(max_workers=DNS_WORKERS) as pool:
             answers = list(pool.map(lambda i: _addresses(computers[i], resolve), recent))
         at: dict[str, list[int]] = {}

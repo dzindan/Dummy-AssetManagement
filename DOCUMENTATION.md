@@ -819,6 +819,42 @@ for hostname matches, which are limited to PCs in use). A failed read, or
 one that matches nothing, keeps the previous one. Runs as a
 background job (`jobs.ad_runner`). Tests: `tests/test_ad_os.py`.
 
+**OS from AAL** (user, 2026-12-01: "import DNS PC lấy từ app AAL, rồi tự map
+theo IP"; `app/aal_dns.py`, Network Check > OS from AAL tab): the same
+matching from what AD Audit Log (AAL) already keeps - its `ad_computers`
+(enabled, not deleted, with an OS) with the IP its DNS name leads to (A
+records of the AD-integrated zone, with when the PC registered them =
+`dns_ts`, else asked from DNS by AAL). Nothing is asked from AD or DNS here
+(`match(..., resolve=aal_dns.no_lookup)`: AAL's IP or none). For "by IP" a
+computer counts as seen lately when it logged on *or* refreshed its DNS
+record in the last 45 days. The result replaces `asset_os_ad` like an AD
+read (same labels, "AD (by IP)" ...); the message says when AAL read AD and
+DNS, and warns when that is over 24 hours ago or AAL has no IPs yet.
+The file: setting `aal_db_path` (per PC, `LOCAL_SETTING_KEYS`; Save path
+needs `manage_settings`, Import needs `network_check`) = AAL's adaudit.db or
+its folder; empty = the AAL of the Windows account the app runs as
+(`%LOCALAPPDATA%\ADAuditLog\location.json`'s data folder, else that folder) -
+in server mode the server's. Opened read-only (`mode=ro`; a WAL file that
+can't be opened that way - a read-only share - is read from a temporary
+copy, only up to `MAX_COPY` = 1 GB with its -wal: AAL keeps its event logs in
+the same file; bigger = use the Excel export). Only AAL's own
+adaudit.db has the computers, not the aal-<DC>.db copies the DCs publish.
+Runs on `jobs.ad_runner` (kind `aal_os`), one at a time with AD reads.
+Or an Excel file AAL exported (user, 2026-12-01: "thêm option chọn file
+excel export ra từ aal"; AD Computers > Export to Excel, "Import file",
+`aal_dns.read_workbook`): for a PC that can't reach AAL's database. Its
+"AD Computers" sheet is found by the header names "Name" and "Operating
+system" (others optional: DNS name, IP (DNS), OS version, Status, Last
+logon, Description - columns may be moved or the file re-saved); rows with
+Status Disabled / Deleted from AD are left out; its "Filter" sheet gives
+when AAL read AD. It has no DNS record times, so "seen lately" is by last
+logon only. Read in memory, not kept; zip-bomb guard as every workbook
+(`safezip`); 200 000 rows at most. Sheets are read whatever size they say
+they are (`reset_dimensions`: a file re-saved by another tool may state a
+wrong one, and read-only openpyxl would quietly stop there); a name Excel
+turned into a number reads as "12345", not "12345.0".
+Tests: `tests/test_aal_dns.py`.
+
 **Sorting tables** (user's request 2026-10-06): every table header can be
 clicked to sort - ascending, descending, then back to the original order,
 with a ⇅ / ▲ / ▼ arrow showing which.

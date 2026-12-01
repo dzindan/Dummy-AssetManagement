@@ -17,6 +17,7 @@ import urllib.request
 from unittest import mock
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+import tests._tmpclean  # noqa: E402,F401 - this run's temp folders are deleted when it ends
 
 from app import create_app, server, server_config, throttle, tls  # noqa: E402
 from app.auth import create_account, set_security_question  # noqa: E402

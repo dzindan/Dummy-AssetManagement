@@ -13,6 +13,7 @@ from unittest import mock
 import openpyxl
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+import tests._tmpclean  # noqa: E402,F401 - this run's temp folders are deleted when it ends
 
 from app import create_app, scanner  # noqa: E402
 from app.asset_os import NO_OS, save_scan, usable_serial_key  # noqa: E402
