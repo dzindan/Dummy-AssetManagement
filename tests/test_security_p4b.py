@@ -60,6 +60,7 @@ class CsrfTests(Base):
 
     def test_post_without_the_token_is_refused(self):
         resp = self.client.post("/login?form=1", data={"username": "admin", "password": "adminpass1"})
+        # no session cookie came (as from another site): refused - never a new session over a real one
         self.assertEqual(resp.status_code, 400)
         self.assertIn("Please try again", resp.get_data(as_text=True))
 

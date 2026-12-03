@@ -175,7 +175,7 @@ class WorkbookTests(unittest.TestCase):
         self.assertEqual(c["logon"][:10], ago(2)[:10])
         self.assertEqual(computers[1]["logon"], "")
         self.assertEqual((info["ad_at"][:10], info["dns_at"][:10], info["stale"], info["with_ip"]),
-                         (ago(0)[:10], ago(0.1)[:10], False, 1))
+                         (ago(0.1)[:10], ago(0.1)[:10], False, 1))  # the export says AD was read 0.1 day ago
 
     def test_columns_found_by_name_and_text_dates(self):
         cols = ["Operating system", "Name", "Last logon", "IP (DNS)"]

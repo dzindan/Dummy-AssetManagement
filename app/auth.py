@@ -384,10 +384,13 @@ def login_account(account_id: int) -> None:
     session.permanent = True
     conn = get_connection()
     try:
-        row = conn.execute("SELECT password_hash FROM accounts WHERE id = ?", (account_id,)).fetchone()
+        row = conn.execute("SELECT username, password_hash FROM accounts WHERE id = ?", (account_id,)).fetchone()
         session["pwv"] = _password_mark(row["password_hash"] if row else "")
         conn.execute("UPDATE accounts SET last_login_at = datetime('now') WHERE id = ?", (account_id,))
         conn.commit()
+        if row:  # the login form's "signed in here before" (routes/auth.py, a cookie of names only) - only once the
+            # sign-in is saved (review 2026-12-03); g: this request only, the session isn't read on every response
+            g.just_signed_in = row["username"]
     finally:
         conn.close()
 
@@ -449,7 +452,7 @@ def require_permission(permission: str):
 
 # Endpoints reachable with no session at all - the login/setup flow itself,
 # and static assets (CSS/JS/favicon, needed to even render the login page).
-_EXEMPT_ENDPOINTS = {"auth.login", "auth.logout", "auth.setup", "auth.forgot_password", "auth.sso", "static",
+_EXEMPT_ENDPOINTS = {"auth.login", "auth.logout", "auth.switch_user", "auth.setup", "auth.forgot_password", "auth.sso", "static",
                      "health"}
 
 

@@ -62,6 +62,9 @@ def create_app(csrf: bool = True) -> Flask:
     # another site's links/forms that post here (Secure too over HTTPS: server.py)
     app.config["SESSION_COOKIE_HTTPONLY"] = True
     app.config["SESSION_COOKIE_SAMESITE"] = "Lax"
+    # Its own name (2026-12-02): a browser keeps one cookie per name and host, whatever the port - SG
+    # (or another app) on 127.0.0.1 overwrote AM's "session" cookie and signed the person out.
+    app.config["SESSION_COOKIE_NAME"] = "am_session"
     # "3 years" from a handover_date - used by Manage Assets/Branch Detail's
     # HTML tables (their .xlsx exports use the same usage_duration_years()
     # directly, via exports.ASSET_ROW_COLUMNS, since a workbook cell has no

@@ -1877,6 +1877,13 @@ AD is down.
   A browser that can't (not a domain PC, site not in the Local intranet
   zone) gets the 401 body, which links / refreshes to the form. After a
   sign-out the form shows (no Windows sign-in straight back in).
+  **Switch user** (top bar, 2026-12-02, user): `POST /switch-user` signs out and opens the form at
+  once (`/login?form=1`). The form shows the names signed in with on this browser as buttons (cookie
+  `am_recent_users` (MM: `mm_recent_users`), signed with the app key, names only, newest first, max 6, 90 days, cleared by Logout (Switch user keeps it); written by `routes/auth._remember_name` after
+  `login_account` - form, AD or SSO sign-in; only accounts that are still active are offered). Same in
+  MM. Switch user / Logout with a session already gone (idle) go to the form, not the CSRF refusal page.
+  Session cookie renamed `session` -> `am_session` (2026-12-02: a browser shares 127.0.0.1's cookies
+  across ports, SG's overwrote AM's): everyone signs in again once after this update.
   For it to be silent on the clients: the address must be in the browsers'
   **Local intranet** zone (a dotless name like `http://amserver:8737` is by
   default; an FQDN needs the GPO "Site to Zone Assignment List"); for

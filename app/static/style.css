@@ -88,6 +88,7 @@ body {
 
 .user-box {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 0.6rem;
   color: #fff;
@@ -869,3 +870,24 @@ table[data-resizable-table] thead th:hover .col-resize-handle { background: rgba
 
 /* a long path in a sentence wraps in a narrow window (table cells keep theirs whole) - like SG / MM */
 p code, li code { overflow-wrap: anywhere; }
+
+/* --- table tools (static/tabletools.js, the same in SG / AAL / AM / MM - 2026-12-03) --- */
+html { overflow-y: scroll; }  /* every page shows its scroll bar */
+.tt-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 6px 0; font-size: 13px; }
+.tt-bar .tt-filter { flex: 0 1 260px; min-width: 140px; padding: 4px 8px; font: inherit; border: 1px solid #b8bec8;
+  border-radius: 4px; background: #fff; color: inherit; }
+.tt-bar .tt-count { color: #6b7280; }
+.tt-bar .tt-excel { margin-left: auto; padding: 3px 10px; font: inherit; border: 1px solid #1d6f42; border-radius: 4px;
+  background: #fff; color: #1d6f42; cursor: pointer; }
+.tt-bar .tt-excel:hover { background: #1d6f42; color: #fff; }
+th.tt-sortable { cursor: pointer; user-select: none; white-space: nowrap; }
+th.tt-sortable:hover { text-decoration: underline; }
+th .tt-arrow { font-size: 0.8em; opacity: 0.55; }
+th[data-tt-dir="asc"] .tt-arrow, th[data-tt-dir="desc"] .tt-arrow { opacity: 1; }
+.tt-jump { position: fixed; right: 14px; bottom: 14px; z-index: 900; display: none; flex-direction: column; gap: 6px; }
+.tt-jump.tt-shown { display: flex; }
+.tt-jump button { width: 34px; height: 34px; border: 1px solid #9aa3af; border-radius: 50%; background: #fff;
+  color: #374151; font-size: 13px; line-height: 1; cursor: pointer; box-shadow: 0 1px 4px rgba(0, 0, 0, 0.18);
+  opacity: 0.85; }
+.tt-jump button:hover { opacity: 1; background: #f3f4f6; }
+@media print { .tt-bar, .tt-jump { display: none !important; } }

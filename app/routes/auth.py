@@ -1,6 +1,6 @@
 import logging
 
-from flask import Blueprint, Response, abort, current_app, flash, redirect, render_template, request, session, url_for
+from flask import Blueprint, Response, abort, current_app, flash, g, redirect, render_template, request, session, url_for
 
 from ..auth import (
     SECURITY_QUESTIONS_BY_KEY,
@@ -27,6 +27,70 @@ from ..db import get_connection
 bp = Blueprint("auth", __name__)
 log = logging.getLogger(__name__)
 
+# Switch user (2026-12-02, user): the login form shows the names signed in with on this browser
+# as buttons - a cookie of names only, never a password.
+RECENT_COOKIE = "am_recent_users"  # per app: 127.0.0.1 cookies are shared across ports
+MAX_RECENT = 6
+RECENT_DAYS = 90
+
+
+def _signer():
+    from itsdangerous import URLSafeTimedSerializer
+
+    return URLSafeTimedSerializer(current_app.secret_key, salt="recent-users")
+
+
+def _cookie_names() -> list[list]:  # [name, when last signed in] pairs
+    """The names this app wrote (signed with its key): a list sent by anyone else is ignored - else the
+    login page would tell which names are real accounts, with no throttle (review 2026-12-02)."""
+    from itsdangerous import BadData
+
+    try:
+        names = _signer().loads(request.cookies.get(RECENT_COOKIE, ""), max_age=RECENT_DAYS * 86400)
+    except (BadData, ValueError, TypeError):
+        return []
+    if not isinstance(names, list):
+        return []
+    import time
+    now, out = time.time(), []
+    for entry in names:  # [name, last signed in] - 90 days for each name (one sign-in doesn't renew the others)
+        if isinstance(entry, list) and len(entry) == 2 and isinstance(entry[0], str) and 0 < len(entry[0]) <= 120 \
+                and isinstance(entry[1], (int, float)) and now - entry[1] < RECENT_DAYS * 86400:
+            out.append(entry)
+    return out[:MAX_RECENT * 2]
+
+
+def recent_names() -> list[str]:
+    """The names for the login form: only accounts that can still sign in (a renamed / removed /
+    disabled one would only fail)."""
+    out = []
+    ad_on = None
+    for n, _ in _cookie_names():
+        account = find_account_by_username(n)
+        if account is None or not account["is_active"]:
+            continue
+        if (account["auth_source"] or "local") != "local":
+            ad_on = ad_sign_in_on() if ad_on is None else ad_on
+            if not ad_on:
+                continue
+        out.append(n)
+    return out[:MAX_RECENT]
+
+
+@bp.after_app_request
+def _remember_name(resp):
+    # g, not the session: reading the session here put "Vary: Cookie" on every response, static files too
+    name = getattr(g, "just_signed_in", None)
+    if name:
+        try:
+            import time
+            names = [[name, time.time()]] + [e for e in _cookie_names() if e[0].lower() != name.lower()]
+            resp.set_cookie(RECENT_COOKIE, _signer().dumps(names[:MAX_RECENT * 2]), max_age=RECENT_DAYS * 86400,
+                            httponly=True, samesite="Lax", secure=request.is_secure)
+        except Exception:  # noqa: BLE001 - a sign-in that worked never turns into an error page over this list
+            log.exception("Couldn't remember the signed-in name")
+    return resp
+
 
 def _safe_next(next_url: str) -> str:
     return safe_next(next_url, url_for("dashboard.index"))
@@ -47,7 +111,8 @@ def login():
         return redirect(url_for("auth.sso", next=next_url))
 
     def form(status=200):
-        return render_template("login.html", next_url=next_url, ad=ad_settings(), ad_on=ad_on), status
+        return render_template("login.html", next_url=next_url, ad=ad_settings(), ad_on=ad_on,
+                               recent=recent_names()), status
 
     if request.method == "POST":
         username = request.form.get("username", "")
@@ -78,9 +143,11 @@ def login():
                     tell_new_ad_account()
                     return redirect(_safe_next(next_url))
                 except SignInRefused as e:
+                    _undo_sign_in()
                     flash(str(e), "error")
                     return form()
                 except Exception:  # noqa: BLE001 - logged, and the form instead of a bare 500
+                    _undo_sign_in()  # a failure shown on the form never leaves the browser signed in
                     log.exception("AD sign-in failed for %s", identity.username)
                     flash("AD sign-in failed on the server (details in its log).", "error")
                     return form()
@@ -90,6 +157,16 @@ def login():
         return form(429 if locked else 200)
 
     return form()
+
+
+def _undo_sign_in() -> None:
+    """A sign-in that ended in an error message: no session, no remembered name (review 2026-12-03)."""
+    from ..auth import logout_account
+    tried = session.get("sso_tried")
+    logout_account()
+    if tried:  # Switch user / Logout said: no automatic Windows sign-in - a failed form sign-in keeps that
+        session["sso_tried"] = True
+    g.pop("just_signed_in", None)
 
 
 @bp.route("/quit", methods=["POST"], endpoint="quit")
@@ -146,13 +223,20 @@ def sso():
         return redirect(form_url)
     if identity is None:
         return challenge(token)  # NTLM: one more round on this connection
+    before = (session.get("account_id"), session.get("pwv"))
     try:
         login_account(sign_in_ad(identity))
         tell_new_ad_account()
     except SignInRefused as e:
+        if (session.get("account_id"), session.get("pwv")) != before:
+            _undo_sign_in()
+        session["sso_tried"] = True  # the form next, not Windows again
         flash(str(e), "error")
         return redirect(form_url)
     except Exception:  # noqa: BLE001 - as above
+        if (session.get("account_id"), session.get("pwv")) != before:
+            _undo_sign_in()
+        session["sso_tried"] = True
         log.exception("Windows sign-in failed for %s", identity.username)
         flash("Windows sign-in failed on the server (details in its log) - "
               "sign in with your AD username and password.", "error")
@@ -249,12 +333,23 @@ def forgot_password():
     return render_template("forgot_password.html", username=username, question_text=question_text)
 
 
+@bp.route("/switch-user", methods=["POST"])
+def switch_user():
+    """Sign out and show the form at once (no Windows sign-in straight back in)."""
+    logout_account()
+    session["sso_tried"] = True
+    return redirect(url_for("auth.login", form=1))
+
+
 @bp.route("/logout", methods=["POST"])
 def logout():
     logout_account()
     # signed out on purpose: no Windows sign-in straight back in (another account may sign in)
     session["sso_tried"] = True
-    return redirect(url_for("auth.login"))
+    resp = redirect(url_for("auth.login"))
+    # leaving the PC: the names signed in with on this browser go too (Switch user keeps them)
+    resp.delete_cookie(RECENT_COOKIE)
+    return resp
 
 
 @bp.route("/setup", methods=["GET", "POST"])

@@ -53,6 +53,9 @@
           <button type="submit" class="link-button" title="Stop the app on this PC (start it again with AssetManagementTool.exe)">Quit</button>
         </form>
         {% endif %}
+        <form method="post" action="{{ url_for('auth.switch_user') }}">
+          <button type="submit" class="link-button" title="Sign in as another account">Switch user</button>
+        </form>
         <form method="post" action="{{ url_for('auth.logout') }}">
           <button type="submit" class="link-button">Logout</button>
         </form>
@@ -91,5 +94,7 @@
   </div>
 
   <script src="{{ url_for('static', filename='app.js') }}"></script>
+  <!-- search / sort / Excel on every table, top / bottom buttons (2026-12-03) -->
+  <script src="{{ url_for('static', filename='tabletools.js') }}"></script>
 </body>
 </html>

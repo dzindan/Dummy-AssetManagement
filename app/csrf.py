@@ -14,7 +14,7 @@ from __future__ import annotations
 import hmac
 import secrets
 
-from flask import jsonify, render_template_string, request, session
+from flask import jsonify, redirect, render_template_string, request, session, url_for
 
 SAFE_METHODS = {"GET", "HEAD", "OPTIONS", "TRACE"}
 SESSION_KEY = "_csrf"
@@ -55,6 +55,39 @@ def register_csrf(app) -> None:
         if request.endpoint is None:
             return None  # 404 / 405 anyway
         expected = session.get(SESSION_KEY, "")
+        # A stale page of THIS app in this browser (left open overnight): only when the POST says it comes from
+        # this app's own page (Origin / Referer = this host and port - another app on 127.0.0.1 sends the cookie
+        # too) and nobody is signed in. Nothing is written to a session the browser didn't send (review
+        # 2026-12-02).
+        from urllib.parse import urlparse
+
+        from .auth import session_account
+
+        came = bool(request.cookies.get(app.config["SESSION_COOKIE_NAME"]))
+        origin = request.headers.get("Origin") or ""
+        source = (origin if origin and origin != "null" else request.headers.get("Referer")) or ""
+        own_page = bool(source) and urlparse(source).netloc == request.host
+        token_ok = bool(expected and _sent_token() and hmac.compare_digest(str(_sent_token()), str(expected)))
+        signed_in = not token_ok and session_account() is not None
+        if (not token_ok and own_page and came and not signed_in and _sent_token()
+                and request.endpoint == "auth.login" and request.form.get("username")):
+            # an old login form (it sent a token, just an old one): the form again with a fresh token
+            from flask import flash
+            flash("The page was out of date - sign in again.", "error")
+            return redirect(url_for("auth.login", form=1, next=request.form.get("next", "")))
+        if not token_ok and own_page and came and signed_in and request.endpoint == "auth.login":
+            return redirect(url_for("auth.login", next=request.form.get("next", "")))
+        if not token_ok and own_page and request.endpoint in ("auth.logout", "auth.switch_user"):
+            # signed out already (a permanent session's cookie is gone when it expires), or a tab older than the
+            # last sign-in (review 2026-12-03): the form - what the view would do, without the token it no longer has
+            if came:
+                session.clear()
+                session["sso_tried"] = True
+            resp = redirect(url_for("auth.login", form=1))
+            if request.endpoint == "auth.logout":  # leaving the PC: the remembered names go too
+                from .routes.auth import RECENT_COOKIE
+                resp.delete_cookie(RECENT_COOKIE)
+            return resp
         sent = _sent_token()
         if expected and sent and hmac.compare_digest(str(sent), str(expected)):
             return None

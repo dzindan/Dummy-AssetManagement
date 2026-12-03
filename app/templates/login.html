@@ -16,6 +16,8 @@
     .auth-brand span { font-weight: 600; }
     .auth-card form > div { margin-bottom: 1rem; }
     .auth-card button { width: 100%; }
+    .auth-card .recent-names { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 1rem; }
+    .auth-card .recent-names button { width: auto; padding: 4px 10px; font-size: 0.9rem; }
   </style>
 </head>
 <body>
@@ -36,6 +38,10 @@
         {% endif %}
       {% endwith %}
 
+      {% if recent %}
+      <p class="muted" style="margin-top:0;">Signed in here before:</p>
+      <div class="recent-names">{% for name in recent %}<button type="button" class="secondary" data-name="{{ name }}">{{ name }}</button>{% endfor %}</div>
+      {% endif %}
       <form method="post" action="{{ url_for('auth.login') }}">
         <input type="hidden" name="next" value="{{ next_url }}">
         <div>
@@ -57,5 +63,13 @@
       <p class="muted" style="margin-top:1rem; margin-bottom:0;"><a href="{{ url_for('auth.forgot_password') }}">Forgot password?</a></p>
     </div>
   </div>
+  <script>
+    document.querySelectorAll("[data-name]").forEach(function (b) {
+      b.addEventListener("click", function () {
+        document.getElementById("username").value = b.dataset.name;
+        document.getElementById("password").focus();
+      });
+    });
+  </script>
 </body>
 </html>

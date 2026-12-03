@@ -105,15 +105,16 @@ class SecretKeyPersistenceTests(unittest.TestCase):
         client1 = app1.test_client()
         resp = client1.post("/login", data={"username": "bob", "password": "correcthorse2"})
         self.assertEqual(resp.status_code, 302)
-        set_cookie = resp.headers.get("Set-Cookie", "")
-        self.assertIn("session=", set_cookie)
-        session_value = set_cookie.split("session=", 1)[1].split(";", 1)[0]
+        # the session cookie among the others (the login also sets recent_users, 2026-12-02)
+        set_cookie = next((c for c in resp.headers.getlist("Set-Cookie") if c.startswith("am_session=")), "")
+        self.assertIn("am_session=", set_cookie)
+        session_value = set_cookie.split("am_session=", 1)[1].split(";", 1)[0]
 
         # A brand-new Flask app object (simulating a process restart) against
         # the SAME %LOCALAPPDATA% must accept a cookie signed by the first one.
         app2 = create_app(csrf=False)
         client2 = app2.test_client()
-        client2.set_cookie("session", session_value)
+        client2.set_cookie("am_session", session_value)
         resp = client2.get("/")
         self.assertEqual(resp.status_code, 200)
 
@@ -311,6 +312,7 @@ class RouteCoverageGuardTests(unittest.TestCase):
     INTENTIONALLY_UNGATED = {
         "auth.login",
         "auth.logout",
+        "auth.switch_user",  # signs out, like logout
         "auth.setup",
         "auth.forgot_password",
         "lookup.review",  # builds a preview only, no DB write
