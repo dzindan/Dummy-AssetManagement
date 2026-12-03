@@ -880,6 +880,7 @@ html { overflow-y: scroll; }  /* every page shows its scroll bar */
 .tt-bar .tt-excel { margin-left: auto; padding: 3px 10px; font: inherit; border: 1px solid #1d6f42; border-radius: 4px;
   background: #fff; color: #1d6f42; cursor: pointer; }
 .tt-bar .tt-excel:hover { background: #1d6f42; color: #fff; }
+tr.tt-off { display: none !important; }  /* rows the table filter hides */
 th.tt-sortable { cursor: pointer; user-select: none; white-space: nowrap; }
 th.tt-sortable:hover { text-decoration: underline; }
 th .tt-arrow { font-size: 0.8em; opacity: 0.55; }

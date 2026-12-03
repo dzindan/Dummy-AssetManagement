@@ -25,12 +25,21 @@
 
   function cellText(cell) {
     if (!cell) return "";
-    var c = cell.cloneNode(true);
-    c.querySelectorAll("script, style, .tt-skip, .sort-arrow, button").forEach(function (n) { n.remove(); });
-    c.querySelectorAll("input, select, textarea").forEach(function (n) {
-      n.replaceWith(document.createTextNode(n.value || ""));
-    });
-    return (c.innerText !== undefined ? c.innerText : c.textContent || "").replace(/\s+\n/g, "\n").trim();
+    var c = cell;  // a plain cell is read as is; a copy only to drop buttons / read inputs (much faster)
+    if (cell.querySelector("script, style, .tt-skip, .sort-arrow, .tt-arrow, button, input, select, textarea")) {
+      c = cell.cloneNode(true);
+      // what the user sees in a control, read from the live one (a copy may not keep the choice made)
+      var live = cell.querySelectorAll("input, select, textarea");
+      c.querySelectorAll("input, select, textarea").forEach(function (n, i) {
+        var o = live[i], shown = "";
+        if (o.tagName === "SELECT") shown = o.selectedIndex >= 0 ? o.options[o.selectedIndex].text : "";
+        else if (o.type === "checkbox" || o.type === "radio") shown = "";  // a row picker, not data
+        else if (o.type !== "hidden" && o.type !== "password") shown = o.value || "";
+        n.replaceWith(document.createTextNode(shown));
+      });
+      c.querySelectorAll("script, style, .tt-skip, .sort-arrow, .tt-arrow, button").forEach(function (n) { n.remove(); });
+    }
+    return (c.textContent || "").replace(/\s+\n/g, "\n").trim();
   }
 
   function headerRow(table) {
@@ -65,7 +74,10 @@
   function sortKey(cell) {
     if (!cell) return null;
     if (cell.dataset && cell.dataset.sortValue !== undefined) return cell.dataset.sortValue || null;
-    var first = cellText(cell).split("\n")[0].trim();
+    // a plain cell (text, links, spans): its text as is - no copy of the cell (5000 rows: much faster)
+    var plain = !cell.querySelector("br, div, p, li, script, style, .tt-skip, button, input, select, textarea");
+    var first = (plain ? cell.textContent : cellText(cell)).split("\n").map(function (s) { return s.trim(); })
+      .filter(Boolean)[0] || "";
     return BLANK[first.toUpperCase()] ? null : first;
   }
 
@@ -115,8 +127,10 @@
       });
       ordered = idx.map(function (i) { return rows[i]; });
     }
-    var body = table.tBodies[0];
-    ordered.forEach(function (r) { body.appendChild(r); });
+    var body = table.tBodies[0], moved = document.createDocumentFragment();
+    ordered.forEach(function (r) { moved.appendChild(r); });
+    body.appendChild(moved);  // one change to the page, not one per row
+    if (table._ttObserver) table._ttObserver.takeRecords();  // our own moves: not "rows added by the page"
   }
 
   function addSort(table, head) {
@@ -136,23 +150,68 @@
       th.appendChild(arrow);
       th.addEventListener("click", function (e) {
         if (e.target.closest("a, input, select, button, .col-resize-handle")) return;
-        sortBy(table, head, th, thisCol);
+        busy(table, head, table._ttCount, function () { sortBy(table, head, th, thisCol); });
       });
     });
   }
 
+  // A long table (thousands of rows) takes the browser a moment to lay out again: show "Working..." and a busy
+  // cursor first, so the page doesn't look frozen.
+  function busy(table, head, count, work) {
+    if (bodyRows(table, head).length < 2000) { work(); return; }
+    var before = count.textContent;
+    count.textContent = "Working\u2026";
+    document.documentElement.style.cursor = "progress";
+    setTimeout(function () {
+      try { work(); } finally {
+        document.documentElement.style.cursor = "";
+        if (count.textContent === "Working\u2026") count.textContent = before;
+      }
+    }, 30);
+  }
+
   // --- filter -------------------------------------------------------------------------------------------
+  // Fast on a long list (AM: 5000 assets on one page froze the PC, 2026-12-03): each row's accent-free text is
+  // kept until the row's text changes, and a row is touched only when it has to show / hide - the browser then
+  // lays out the table once per filter, not once per row.
+  function rowText(r) {
+    var raw = r.textContent;
+    if (r._ttRaw !== raw) { r._ttRaw = raw; r._ttFolded = fold(raw); }
+    return r._ttFolded;
+  }
+
   function applyFilter(table, head, box, count) {
     var words = fold(box.value).split(/\s+/).filter(Boolean);
-    var rows = bodyRows(table, head), shown = 0;
+    var rows = bodyRows(table, head), shown = 0, total = 0;
     rows.forEach(function (r) {
-      if (r._ttHiddenByPage === undefined) r._ttHiddenByPage = r.hidden;  // hidden by the page itself: stays
-      var text = fold(r.textContent);
-      var ok = words.every(function (w) { return text.indexOf(w) !== -1; });
-      r.hidden = r._ttHiddenByPage || !ok;
-      if (!r.hidden) shown += 1;
+      var ok = !words.length || words.every(function (w) { return rowText(r).indexOf(w) !== -1; });
+      if (r.classList.contains("tt-off") === ok) r.classList.toggle("tt-off", !ok);
+      if (r.hidden) return;  // a row the page hides itself stays hidden, not counted
+      total += 1;
+      if (ok) shown += 1;
     });
-    count.textContent = words.length ? shown + " of " + rows.length + " rows" : rows.length + " rows";
+    count.textContent = words.length ? shown + " of " + total + " rows" : total + " rows";
+  }
+
+  // typing: the filter runs once the user pauses (a long list: a longer pause), Enter runs it at once
+  function filterOnPause(table, head, box, count) {
+    var timer = null;
+    function run() {
+      clearTimeout(timer);
+      timer = null;
+      busy(table, head, count, function () { applyFilter(table, head, box, count); });
+    }
+    box.addEventListener("input", function () {
+      clearTimeout(timer);
+      timer = setTimeout(run, bodyRows(table, head).length > 1000 ? 450 : 200);
+    });
+    box.addEventListener("keydown", function (e) { if (e.key === "Enter") { e.preventDefault(); run(); } });
+    return function pending() {  // -> true (and cancelled) if a typed filter was still waiting
+      if (timer === null) return false;
+      clearTimeout(timer);
+      timer = null;
+      return true;
+    };
   }
 
   // --- Excel (.xlsx: a zip with no compression, built here - no library) ----------------------------------
@@ -278,7 +337,7 @@
       return out;
     }
     var m = [rowValues(head)];
-    bodyRows(table, head).forEach(function (r) { if (!r.hidden) m.push(rowValues(r)); });
+    bodyRows(table, head).forEach(function (r) { if (!r.hidden && !r.classList.contains("tt-off")) m.push(rowValues(r)); });
     if (table.tFoot) Array.prototype.forEach.call(table.tFoot.rows, function (r) { m.push(rowValues(r)); });
     m.forEach(function (r) { while (r.length < width) r.push(""); });
     return m;
@@ -303,6 +362,28 @@
     setTimeout(function () { URL.revokeObjectURL(a.href); a.remove(); }, 1000);
   }
 
+  // A page that saves a table's HTML and puts it back later (AM CUCM scan) brings our marks with it: without
+  // this, every save / restore would add one more bar and one more arrow per column, and filtered rows would
+  // come back hidden for good.
+  function cleanCopy(table, head) {
+    table.querySelectorAll(".tt-off").forEach(function (r) { r.classList.remove("tt-off"); });
+    head.querySelectorAll(".tt-arrow").forEach(function (a) {
+      var before = a.previousSibling;
+      if (before && before.nodeType === 3 && before.nodeValue === " ") before.remove();
+      a.remove();
+    });
+    head.querySelectorAll("th.tt-sortable").forEach(function (th) {
+      th.classList.remove("tt-sortable");
+      delete th.dataset.ttDir;
+    });
+  }
+
+  function dropDeadBars(near) {  // a bar whose table is gone (or a bar copied in as HTML: it does nothing)
+    (near || document).querySelectorAll(".tt-bar").forEach(function (bar) {
+      if (!bar._ttTable || !bar._ttTable.isConnected) bar.remove();
+    });
+  }
+
   // --- wiring -------------------------------------------------------------------------------------------
   function setUp(table) {
     if (table._tt || table.hasAttribute("data-no-tools") || table.closest("[data-no-tools]")) return;
@@ -315,6 +396,7 @@
       return r.querySelector("input[name]:not([type=hidden]), select[name], textarea[name]");
     })) return;
     table._tt = true;
+    cleanCopy(table, head);
     var spans = !!table.querySelector("tbody td[rowspan], tbody th[rowspan]");
 
     var bar = document.createElement("div");
@@ -338,20 +420,27 @@
     var anchor = table;
     var p = table.parentElement;
     if (p && p.children.length === 1 && /scroll/.test(p.className)) anchor = p;
+    var old = anchor.previousElementSibling;
+    if (old && old.classList.contains("tt-bar") && (!old._ttTable || !old._ttTable.isConnected)) old.remove();
+    bar._ttTable = table;
     anchor.parentNode.insertBefore(bar, anchor);
 
-    box.addEventListener("input", function () { applyFilter(table, head, box, count); });
-    excel.addEventListener("click", function () { download(xlsx(matrixOf(table, head)), fileName(table)); });
+    table._ttCount = count;
+    var pending = filterOnPause(table, head, box, count);
+    excel.addEventListener("click", function () {
+      if (pending()) applyFilter(table, head, box, count);  // typed, not applied yet: the file follows the filter
+      busy(table, head, count, function () { download(xlsx(matrixOf(table, head)), fileName(table)); });
+    });
     if (!spans) addSort(table, head);
     applyFilter(table, head, box, count);
     // rows filled in later by the page (a lookup): the filter / count follow
     var body = table.tBodies[0];
     if (body && window.MutationObserver) {
-      new MutationObserver(function () {
+      table._ttObserver = new MutationObserver(function () {
         table._ttOrder = null;
-        bodyRows(table, head).forEach(function (r) { if (!r._ttSeen) { r._ttSeen = true; r._ttHiddenByPage = r.hidden; } });
         applyFilter(table, head, box, count);
-      }).observe(body, { childList: true });
+      });
+      table._ttObserver.observe(body, { childList: true });
     }
   }
 
@@ -380,8 +469,14 @@
       var tall = document.documentElement.scrollHeight > window.innerHeight + 40;
       box.classList.toggle("tt-shown", tall);
     }
-    window.addEventListener("resize", update);
-    window.addEventListener("scroll", update, { passive: true });
+    var queued = false;
+    function soon() {
+      if (queued) return;
+      queued = true;
+      requestAnimationFrame(function () { queued = false; update(); });
+    }
+    window.addEventListener("resize", soon);
+    window.addEventListener("scroll", soon, { passive: true });
     setInterval(update, 1500);  // pages that grow (tabs, lookups)
     update();
   }
@@ -391,9 +486,15 @@
     scrollButtons();
     if (window.MutationObserver) {
       new MutationObserver(function (changes) {
+        var removed = false;
         changes.forEach(function (c) {
-          c.addedNodes.forEach(function (n) { if (n.nodeType === 1 && !n.closest(".tt-bar")) scan(n); });
+          if (c.removedNodes.length) removed = true;
+          c.addedNodes.forEach(function (n) {
+            if (n.nodeType !== 1 || (n.tagName === "TR" && !n.getElementsByTagName("table").length)) return;
+            if (!n.closest(".tt-bar")) scan(n);
+          });
         });
+        if (removed) dropDeadBars();
       }).observe(document.body, { childList: true, subtree: true });
     }
   }
