@@ -64,10 +64,11 @@ class AdLoginBase(unittest.TestCase):
 
 @unittest.skipUnless(winauth.available(), "Windows + pywin32 only")
 class AdLoginTests(AdLoginBase):
-    def test_on_by_default_windows_sign_in_first(self):
+    def test_on_by_default_the_form_first(self):
+        # opening the app asks for a sign-in (user, 2026-12-03): no automatic Windows sign-in, a link to it
         resp = self.client.get("/login")
-        self.assertEqual(resp.status_code, 302)
-        self.assertIn("/sso", resp.headers["Location"])
+        self.assertEqual(resp.status_code, 200)
+        self.assertIn("/sso", resp.get_data(as_text=True))
 
     def test_turned_off_the_form_is_as_before(self):
         set_setting("ad_enabled", "0")
@@ -364,7 +365,7 @@ class WindowsSignInTests(AdLoginBase):
     def test_windows_sign_in_end_to_end(self):
         self.turn_on(group="Everyone")
         resp = self.client.get("/login?next=/lookup/")
-        self.assertIn("/sso", resp.headers["Location"])  # tried first, once
+        self.assertEqual(resp.status_code, 200)  # the form; Windows sign-in only through its link
         resp = self.handshake(self.client, "/lookup/")
         self.assertEqual((resp.status_code, resp.headers["Location"]), (302, "/lookup/"))
         me = f"{os.environ.get('USERDOMAIN', '')}\\{os.environ.get('USERNAME', '')}".upper()

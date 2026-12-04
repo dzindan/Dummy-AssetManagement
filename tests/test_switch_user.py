@@ -54,6 +54,36 @@ class SwitchUser(unittest.TestCase):
             self.client.get_cookie("am_recent_users").value)
         self.assertEqual([n for n, _ in stored], ["bob", "boss"])  # names (and when) only - no password
 
+    def test_opening_the_app_asks_for_a_sign_in(self):
+        """User, 2026-12-03: the app opens on the login form (no automatic Windows sign-in, even with AD sign-in
+        on); the app's own admin account signs in there; a sign-in from before the app restarted is asked again."""
+        from app import auth
+        from app.db import set_setting
+        set_setting("ad_enabled", "1")
+        resp = self.client.get("/", follow_redirects=False)
+        self.assertEqual(resp.status_code, 302)
+        resp = self.client.get(resp.headers["Location"])
+        self.assertEqual(resp.status_code, 200)  # the form, not /sso
+        self.assertIn('name="password"', resp.get_data(as_text=True))
+        self.login("boss", "password123")  # the app's own admin
+        self.assertEqual(self.client.get("/settings/").status_code, 200)
+        old = auth.RUN
+        self.addCleanup(setattr, auth, "RUN", old)
+        auth.RUN = "a-new-start"  # the app was closed and opened again
+        resp = self.client.get("/settings/")
+        self.assertEqual(resp.status_code, 302)
+        self.assertIn("/login", resp.headers["Location"])
+
+    def test_a_typed_name_is_never_logged(self):
+        """Review 2026-12-04: a password typed into the name box landed in the server log."""
+        import logging
+        with self.assertLogs(level=logging.DEBUG) as logs:
+            logging.getLogger("app").debug("start")
+            for _ in range(2):  # wrong twice (more would lock 127.0.0.1 for the tests after it)
+                self.login("MySecretPass!", "nope")
+        self.assertTrue(any("Failed sign-in" in line for line in logs.output))
+        self.assertNotIn("MySecretPass", "\n".join(logs.output))
+
     def test_disabled_account_not_offered(self):
         self.login("bob", "password456")
         self.client.post("/switch-user")

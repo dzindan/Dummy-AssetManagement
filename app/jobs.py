@@ -94,7 +94,7 @@ class JobRunner:
                 self._worker = threading.Thread(target=self._work, name=f"{self.name.lower()}-jobs", daemon=True)
                 self._worker.start()
             self._wake.notify()
-        log.info("%s job %s queued: %s (%s)", self.name, job.id, label, owner)
+        log.info("%s job %s queued: %s", self.name, job.id, label)  # not its owner: no account names in the log
         return job
 
     def get(self, job_id: int) -> Job | None:

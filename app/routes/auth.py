@@ -105,10 +105,8 @@ def login():
     if session_account() is not None:
         return redirect(_safe_next(next_url))
     ad_on = ad_sign_in_on()
-    # Windows sign-in first, once per visit: a domain PC signs in with no typing
-    if (request.method == "GET" and ad_on and not request.args.get("form")
-            and not session.get("sso_tried")):
-        return redirect(url_for("auth.sso", next=next_url))
+    # no automatic Windows sign-in any more (user, 2026-12-03: "opening the app asks for a sign-in"): the form
+    # first; "sign in with this Windows session" is a link on it
 
     def form(status=200):
         return render_template("login.html", next_url=next_url, ad=ad_settings(), ad_on=ad_on,
@@ -148,11 +146,12 @@ def login():
                     return form()
                 except Exception:  # noqa: BLE001 - logged, and the form instead of a bare 500
                     _undo_sign_in()  # a failure shown on the form never leaves the browser signed in
-                    log.exception("AD sign-in failed for %s", identity.username)
+                    log.exception("AD sign-in failed")  # no name: the logs never name an account (review 2026-12-04)
                     flash("AD sign-in failed on the server (details in its log).", "error")
                     return form()
         locked = throttle.sign_in_by_name.fail(name) | throttle.sign_in_by_address.fail(address)
-        log.warning("Failed sign-in as %r from %s%s", username, address, " - now locked for a while" if locked else "")
+        # not the typed name: a password typed into the name box would land in the log (review 2026-12-04)
+        log.warning("Failed sign-in from %s%s", address, " - now locked for a while" if locked else "")
         flash(throttle.wait_message(throttle.LOCK) if locked else message, "error")
         return form(429 if locked else 200)
 
@@ -237,7 +236,7 @@ def sso():
         if (session.get("account_id"), session.get("pwv")) != before:
             _undo_sign_in()
         session["sso_tried"] = True
-        log.exception("Windows sign-in failed for %s", identity.username)
+        log.exception("Windows sign-in failed")  # no name in the log (review 2026-12-04)
         flash("Windows sign-in failed on the server (details in its log) - "
               "sign in with your AD username and password.", "error")
         return redirect(form_url)
@@ -287,7 +286,7 @@ def forgot_password():
             throttle.reset_by_name.clear(name)
         else:
             if throttle.reset_by_name.fail(name):
-                log.warning("Forgot password: too many wrong answers for %r from %s", username, request.remote_addr)
+                log.warning("Forgot password: too many wrong answers from %s", request.remote_addr)  # no name
                 flash(throttle.wait_message(throttle.LOCK), "error")
                 return redirect(url_for("auth.login", form=1))
         if error is None and password != confirm:

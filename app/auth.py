@@ -1,5 +1,6 @@
 import functools
 import hashlib
+import os
 import re
 import sqlite3
 from datetime import timedelta
@@ -29,6 +30,9 @@ def hash_password(password: str) -> str:
 
 
 AD_PASSWORD_HASH = "!ad"  # an AD account: no password of its own, Windows checks it
+# this start of the app: a sign-in from an earlier start is asked again (user, 2026-12-03: "opening the app asks
+# for a sign-in") - on the central server too, a restart signs everyone out
+RUN = os.urandom(8).hex()
 
 
 def verify_password(password: str, password_hash: str) -> bool:
@@ -237,6 +241,8 @@ def _password_mark(password_hash: str) -> str:
 def session_account():
     """The signed-in account of this request's session, or None (no
     session, the account deactivated, or its password changed since)."""
+    if session.get("run") != RUN:
+        return None  # signed in before this start of the app
     account = load_active_account(session.get("account_id"))
     if account is None or session.get("pwv") != _password_mark(account["password_hash"]):
         return None
@@ -381,6 +387,7 @@ def would_orphan_manage_users(exclude_account_id: int | None = None, exclude_rol
 def login_account(account_id: int) -> None:
     session.clear()
     session["account_id"] = account_id
+    session["run"] = RUN
     session.permanent = True
     conn = get_connection()
     try:

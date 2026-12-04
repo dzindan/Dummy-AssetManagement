@@ -1868,8 +1868,10 @@ the group = refused at the next sign-in; deactivated here = refused too.
 The app's own accounts keep working - keep one Admin among them in case
 AD is down.
 
-- **Windows sign-in (SSO)**: `/login` first sends the browser to `/sso`
-  once per visit; it answers `401 WWW-Authenticate: Negotiate`, the browser
+- **Windows sign-in (SSO)**: since 2026-12-03 (user: "opening the app asks for a sign-in") `/login`
+  shows the form first - no automatic `/sso`; the form's "sign in with this Windows session" link
+  starts it. A sign-in is bound to this start of the app (`auth.RUN`, kept in the session): a
+  restart of the app (also the central server) asks everyone again. `/sso` answers `401 WWW-Authenticate: Negotiate`, the browser
   sends the logged-on Windows user's Kerberos ticket (or NTLM, 2 rounds on
   the same keep-alive connection - the handshake is kept per client
   address + port, `winauth.NegotiateServer`), SSPI on the server checks it
