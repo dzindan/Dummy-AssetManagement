@@ -22,7 +22,9 @@ from ..exports import (
 from ..queries import (
     DASHBOARD_SCOPES,
     SCOPE_TITLES,
+    NO_STATUS,
     get_current_asset_count,
+    get_current_status_table,
     get_latest_batch,
     normalize_scope,
     scope_condition,
@@ -78,6 +80,7 @@ def index():
         # queries.CCTV_ASSET_DEVICE_NAMES).
         asset_count = get_current_asset_count(conn, scope=scope)
         cctv_gear_count = get_current_asset_count(conn, cctv_gear=True, scope=scope)
+        status_table = get_current_status_table(conn, scope=scope)
 
         handover_where = _where(scope_condition("branch_no", scope))
         handover_count = conn.execute(
@@ -142,7 +145,17 @@ def index():
         device_column_added=device_column_added,
         device_column_removed=device_column_removed,
         year_comparison=year_comparison,
+        status_table=status_table,
+        no_status=NO_STATUS,
     )
+
+
+def _write_status_sheet(wb, table: dict) -> None:
+    """Current assets by status: device type x status, with a Total row (like the Dashboard's panel)."""
+    columns = [("Device", "device"), ("Total", "total")]
+    columns += [(s, lambda r, s=s: r["counts"].get(s, 0)) for s in table["statuses"]]
+    rows = table["rows"] + [{"device": "Total", "counts": table["totals"], "total": table["total"]}]
+    write_sheet(wb.create_sheet("By Status (current)"), columns, rows)
 
 
 @bp.route("/export")
@@ -164,6 +177,7 @@ def export():
         _p, device_table, _totals, _added, _removed = get_device_month_change_table(
             conn, selected_year, rows=change_rows)
         all_periods, _all_items, all_matrix = get_all_branches_item_trend(conn, max_series=None, scope=scope)
+        status_table = get_current_status_table(conn, scope=scope)
     finally:
         conn.close()
 
@@ -173,6 +187,7 @@ def export():
 
     wb = build_workbook(f"Assets by Branch by Month {selected_year}", columns, month_table)
     write_sheet(wb.create_sheet(f"By Device Type {selected_year}"), [("Device", "item")] + columns[1:], device_table)
+    _write_status_sheet(wb, status_table)
 
     items = list(all_matrix.keys())
     if len(all_periods) >= 2 and items:

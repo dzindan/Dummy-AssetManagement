@@ -153,14 +153,22 @@
       </div>
       <div class="filter-actions">
         {% if sort %}<input type="hidden" name="sort" value="{{ sort }}">{% endif %}
+        {% if filters.scope %}<input type="hidden" name="scope" value="{{ filters.scope }}">{% endif %}
         <button type="submit">Filter</button>
-        {% if filters.branch_no or filters.device_name or filters.model_device or filters.status or filters.period or filters.os or filters.department or filters.q or as_of %}
+        {% if filters.branch_no or filters.device_name or filters.model_device or filters.status or filters.period or filters.os or filters.department or filters.q or filters.scope or as_of %}
         <a class="btn secondary" href="{{ url_for('asset_edit.index') }}">Clear</a>
         {% endif %}
       </div>
     </div>
   </form>
 </div>
+
+{% if scope_label %}
+<p class="muted">
+  Only <strong>{{ scope_label }}</strong> units (from the Dashboard's switch)
+  &middot; <a href="{{ scope_off_url }}">Show every unit</a>
+</p>
+{% endif %}
 
 {% if selected_branch %}
 <p class="muted">

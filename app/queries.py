@@ -272,6 +272,66 @@ def get_current_asset_count(conn, cctv_gear: bool = False, scope: str | None = N
     return conn.execute(sql).fetchone()["c"]
 
 
+NO_STATUS = "(NO STATUS)"
+NO_DEVICE = "(UNKNOWN)"
+# Manage Assets / CCTV filter values that stand for an empty field, so the Dashboard can link to them
+BLANK_FILTER_VALUES = {"status": NO_STATUS, "device_name": NO_DEVICE}
+STATUS_TILE_OTHERS = 6  # Dashboard: tiles for at most this many non-standard statuses
+
+
+def get_current_status_table(conn, scope: str | None = None) -> dict:
+    """The Dashboard's "Assets by Status" (user, 2026-12-08: "thống kê thiết bị theo status"): current
+    assets, CCTV/DVR left out like the rest of the Dashboard, counted per status and per device type x
+    status. Columns: the standard statuses in Settings order (shown even at 0), then any other status in
+    use (most first), then NO_STATUS for an empty one.
+    -> {statuses, totals {status: n}, total, rows [{device, counts {status: n}, total}] (most first),
+        tiles [{label, n, hint, statuses, devices}]} - a tile opens Manage Assets filtered to its `statuses`
+        (and to `devices` when CCTV/DVR gear has one of them, so the list holds exactly the tile's count;
+        None = no device filter needed)."""
+    cond = _and("NOT " + cctv_gear_sql("bk.device_name"), scope_condition("bk.branch_no", scope))
+    status = "UPPER(TRIM(COALESCE(bk.status, '')))"
+    device = f"COALESCE(NULLIF(TRIM(bk.device_name), ''), '{NO_DEVICE}')"
+    counts: dict[str, dict[str, int]] = {}
+    totals: dict[str, int] = {}
+    for r in conn.execute(f"SELECT {device} AS device, {status} AS status, COUNT(*) AS n "
+                          f"FROM ({CURRENT_ASSETS_CTE}{cond}) bk GROUP BY 1, 2"):
+        name = r["status"] or NO_STATUS
+        counts.setdefault(r["device"], {})
+        counts[r["device"]][name] = counts[r["device"]].get(name, 0) + r["n"]
+        totals[name] = totals.get(name, 0) + r["n"]
+    standard = [r["name"].strip().upper() for r in
+                conn.execute("SELECT name FROM status_standard_names ORDER BY rowid")]
+    standard = [s for i, s in enumerate(standard) if s and s not in standard[:i]]
+    others = sorted((s for s in totals if s not in standard and s != NO_STATUS), key=lambda s: (-totals[s], s))
+    statuses = standard + others + ([NO_STATUS] if NO_STATUS in totals else [])
+    rows = [{"device": d, "counts": c, "total": sum(c.values())} for d, c in counts.items()]
+    rows.sort(key=lambda r: (-r["total"], r["device"]))
+    # Tiles: every standard status, the STATUS_TILE_OTHERS busiest others, the rest summed in one tile - an
+    # import full of odd status text would otherwise fill the page with tiles (the table keeps every column).
+    shown, rest = others[:STATUS_TILE_OTHERS], others[STATUS_TILE_OTHERS:]
+    if len(rest) == 1:
+        shown, rest = others, []
+    cctv_cond = _and(cctv_gear_sql("bk.device_name"), scope_condition("bk.branch_no", scope))
+    cctv_statuses = {r[0] or NO_STATUS for r in conn.execute(
+        f"SELECT DISTINCT {status} FROM ({CURRENT_ASSETS_CTE}{cctv_cond}) bk")}
+
+    def tile(label, names, hint=""):
+        names = [s for s in names if totals.get(s)]
+        devices = None
+        if cctv_statuses & set(names):
+            devices = [r["device"] for r in rows if any(r["counts"].get(s) for s in names)]
+        return {"label": label, "n": sum(totals.get(s, 0) for s in names), "hint": hint,
+                "statuses": names, "devices": devices}
+
+    tiles = [tile(s, [s]) for s in standard + shown]
+    if rest:
+        tiles.append(tile(f"OTHER ({len(rest)} statuses)", rest, ", ".join(f"{s}: {totals[s]}" for s in rest)))
+    if NO_STATUS in totals:
+        tiles.append(tile(NO_STATUS, [NO_STATUS], "status left blank in the report"))
+    return {"statuses": statuses, "totals": {s: totals.get(s, 0) for s in statuses},
+            "total": sum(totals.values()), "rows": rows, "tiles": tiles}
+
+
 def get_current_cctv_count(conn, scope: str | None = None) -> int:
     sql = f"SELECT COUNT(*) AS c FROM ({CURRENT_CCTV_CTE}{_and(scope_condition('bk.branch_no', scope))})"
     return conn.execute(sql).fetchone()["c"]
@@ -579,9 +639,23 @@ def _search_current(conn, cte: str, filters: dict, in_filters: list[tuple[str, s
     for key, column, upper in in_filters:
         values = filters.get(key) or []
         if values:
-            target = f"UPPER({column})" if upper else column
-            where.append(f"{target} IN ({','.join('?' * len(values))})")
-            params.extend([v.strip().upper() for v in values] if upper else values)
+            blank = BLANK_FILTER_VALUES.get(key)
+            named = [v for v in values if v != blank]
+            conds = []
+            if named:
+                # status / device_name trimmed, as the Dashboard counts them (a stray space in a report)
+                target = f"TRIM({column})" if blank else column
+                target = f"UPPER({target})" if upper else target
+                conds.append(f"{target} IN ({','.join('?' * len(named))})")
+                params.extend([v.strip().upper() for v in named] if upper else named)
+            if blank and blank in values:
+                conds.append(f"TRIM(COALESCE({column}, '')) = ''")
+            where.append("(" + " OR ".join(conds) + ")")
+
+    if filters.get("scope"):  # the Dashboard's Branches / Head Office switch (fixed SQL, see scope_condition)
+        cond = scope_condition("bk.branch_no", filters["scope"])
+        if cond:
+            where.append(cond)
 
     if filters.get("q"):
         like = f"%{filters['q'].strip().upper()}%"

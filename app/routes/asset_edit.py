@@ -10,6 +10,8 @@ from ..sorting import current_sort
 from ..exports import ASSET_ROW_COLUMNS, build_asset_rows_workbook, build_duplicates_workbook, dated_download_name, send_workbook
 from ..queries import (
     ASSET_SORTS,
+    NO_DEVICE,
+    NO_STATUS,
     UNRESOLVED_BRANCH_FILTER,
     department_options,
     derived_cells,
@@ -58,7 +60,16 @@ def _filters_from_args() -> dict:
         "os": [v for v in request.args.getlist("os") if v],
         "department": [v for v in request.args.getlist("department") if v],
         "q": request.args.get("q", "").strip(),
+        # Branches / Head Office, from a Dashboard link (any other value is ignored)
+        "scope": request.args.get("scope", "") if request.args.get("scope") in SCOPE_LABELS else "",
     }
+
+
+SCOPE_LABELS = {"branch": "Branches", "ho": "Head Office"}
+
+
+def _has_blank(conn, column: str) -> bool:
+    return conn.execute(f"SELECT 1 FROM asset_items WHERE TRIM(COALESCE({column}, '')) = '' LIMIT 1").fetchone() is not None
 
 
 @bp.route("/")
@@ -87,6 +98,8 @@ def index():
                 "SELECT DISTINCT device_name FROM asset_items WHERE device_name != '' ORDER BY device_name"
             ).fetchall()
         ]
+        if _has_blank(conn, "device_name"):  # rows with no device name, as the Dashboard shows them
+            device_names.append(NO_DEVICE)
         model_options = [
             r["model_device"]
             for r in conn.execute(
@@ -96,16 +109,18 @@ def index():
         # Union of the standard status list and whatever status values are
         # actually in use right now, so the filter covers legacy/non-standard
         # values too instead of hiding them the moment a standard list exists.
-        current_statuses = {
-            r["status"]
+        current_statuses = {  # as the filter compares them: trimmed, upper-cased
+            r["status"].strip().upper()
             for r in conn.execute(
-                "SELECT DISTINCT status FROM asset_items WHERE status != ''"
+                "SELECT DISTINCT status FROM asset_items WHERE TRIM(status) != ''"
             ).fetchall()
         }
         standard_statuses = {
-            r["name"] for r in conn.execute("SELECT name FROM status_standard_names").fetchall()
+            r["name"].strip().upper() for r in conn.execute("SELECT name FROM status_standard_names").fetchall()
         }
-        status_options = sorted(current_statuses | standard_statuses)
+        status_options = sorted(s for s in current_statuses | standard_statuses if s)
+        if _has_blank(conn, "status"):
+            status_options.append(NO_STATUS)
         period_options = [p for p in as_of_options if not as_of or p <= as_of]
         selected_branch = listing.selected_branch(conn, filters)
         suggestions = inline_edit_suggestions(conn)
@@ -139,6 +154,9 @@ def index():
         total_pages=total_pages,
         pagination_qs=listing.pagination_qs(),
         sort=sort,
+        scope_label=SCOPE_LABELS.get(filters["scope"], ""),
+        scope_off_url=url_for("asset_edit.index", **{k: request.args.getlist(k) for k in request.args
+                                                    if k not in ("scope", "page")}),
     )
 
 

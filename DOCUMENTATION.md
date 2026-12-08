@@ -1250,6 +1250,38 @@ Two different display rules sit on top of that diff, one per consumer:
   year's end-of-year snapshot count (bounded `period <= "YYYY-12"`, same
   per-branch latest-period logic as `CURRENT_ASSETS_CTE` in queries.py, just
   time-bounded) and its change vs. the year before.
+- **Dashboard's "Assets by Status (current)"** (user's request 2026-12-08,
+  `queries.get_current_status_table`): the first panel under the tiles -
+  current assets (`CURRENT_ASSETS_CTE`, CCTV/DVR left out, so its total is
+  the Assets tile) counted per status: one small tile per status with its
+  share ("<0.1%" for a few / ">99.9%" for nearly all - never a misleading
+  "0.0%" / "100.0%"); tiles for at most STATUS_TILE_OTHERS (6) non-standard
+  statuses, the rest summed into one "OTHER (n statuses)" tile (hover = each
+  one; a single leftover keeps its own tile) so an import full of odd status
+  text can't fill the page - the table keeps every column. Then a device
+  type x status table with a Total column right after Device (15+ status
+  columns: it would be off-screen at the end) and a Total row. Every one
+  of the 118 linked cells was checked equal to what Manage Assets lists
+  for it on the 2026-12-08 data.
+  Columns: the standard statuses (Settings > Status Mapping, in their
+  order, shown even at 0), then every other status in use (most first),
+  then "(NO STATUS)" for a blank one; statuses are compared trimmed and
+  uppercased. Follows the ?scope= switch. Every tile and every count links
+  to Manage Assets (user, 2026-12-08: "bấm vào từng loại status thì lọc
+  luôn ra chi tiết"): a tile filters to its status(es) - the OTHER tile to
+  all of its statuses - plus the device types that have them only when
+  CCTV/DVR gear shares one of those statuses (else the list would hold the
+  DVRs too); a count filters to device + status. Under Branches / Head
+  Office the link carries `scope=` and Manage Assets applies it as a filter
+  (`filters["scope"]` -> `scope_condition`, any other value ignored), says
+  "Only <group> units" with a "Show every unit" link and keeps it in its
+  form + exports. "(NO STATUS)" / "(UNKNOWN)" are filter values meaning a
+  blank status / device name (`BLANK_FILTER_VALUES`, listed in Manage
+  Assets' filters when such rows exist); status and device filters compare
+  trimmed, so a stray space in a report can't drop a row from the list.
+  Checked: all 327 links (13+12+5 tiles, All / Branches / Head Office) open
+  exactly their count on the 2026-12-08 data. Also a "By Status (current)"
+  sheet in `/export`. ~0.2-0.4 s on 17 000 current assets.
 - **Dashboard's device-type table** ("Assets by Device Type (by month)",
   user's request 2026-10-06, `analytics.get_device_month_change_table`):
   the branch table turned around - one row per device type summed across
@@ -1262,7 +1294,7 @@ Two different display rules sit on top of that diff, one per consumer:
   in Month by Month or Device Type Breakdown opens Manage Assets filtered to
   branch + device, a Breakdown count adds that column's status, and the
   CCTV Breakdown opens Manage CCTV the same way. "(UNKNOWN)" (blank in the
-  data, not selectable in those filters) stays plain text. The changes are worked out **per branch** (each
+  data) stays plain text there. The changes are worked out **per branch** (each
   branch's devices vs. that branch's own previous report) and then summed
   (`_device_changes_across_branches`) - diffing the all-branches total
   instead would count every device of a branch that hasn't sent this

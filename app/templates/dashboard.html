@@ -68,6 +68,65 @@
 {% endif %}
 
 <div class="panel" style="margin-top: 1.25rem;">
+  <h2 id="status-table">Assets by Status (current)</h2>
+  {% if status_table.total %}
+    <p class="muted">
+      Current assets (each branch's latest report){% if scope %}, {{ scope_label }} only{% endif %}, counted by
+      status - CCTV/DVR left out, like the Assets tile. The standard statuses (Settings &gt; Status Mapping) come first,
+      then any other status in use. Click a tile or a number to list those assets in Manage Assets.
+    </p>
+    <div class="grid status-tiles">
+      {% for tile in status_table.tiles %}{% set n = tile.n %}
+      {% if n %}
+      <a class="stat-tile" href="{{ url_for('asset_edit.index', status=tile.statuses, device_name=tile.devices, scope=scope or None) }}"
+         title="{{ (tile.hint ~ ' - ') if tile.hint }}Click to list these assets in Manage Assets">
+      {% else %}
+      <div class="stat-tile"{% if tile.hint %} title="{{ tile.hint }}"{% endif %}>
+      {% endif %}
+        <div class="value">{{ n }}</div>
+        {% set pct = 100 * n / status_table.total %}
+        {# never "0.0%" for a few nor "100.0%" when some are elsewhere #}
+        <div class="label">{{ tile.label }} &middot; {{ '<0.1' if n and pct < 0.05 else ('>99.9' if n < status_table.total and pct >= 99.95 else '%.1f' | format(pct)) }}%</div>
+      {% if n %}</a>{% else %}</div>{% endif %}
+      {% endfor %}
+    </div>
+    <div class="table-scroll" style="margin-top: 1rem;">
+    <table>
+      <thead>
+        <tr><th>Device</th><th>Total</th>{% for s in status_table.statuses %}<th>{{ s }}</th>{% endfor %}</tr>
+      </thead>
+      <tbody>
+        {% for row in status_table.rows %}
+        <tr>
+          <td>{{ row.device }}</td>
+          <td><strong>{{ row.total }}</strong></td>
+          {% for s in status_table.statuses %}{% set n = row.counts.get(s, 0) %}
+          <td>
+            {% if not n %}<span class="muted">0</span>
+            {% else %}
+            <a class="branch-link" href="{{ url_for('asset_edit.index', device_name=row.device, status=s, scope=scope or None) }}"
+               title="Open Manage Assets: {{ row.device }}, {{ s }}">{{ n }}</a>
+            {% endif %}
+          </td>
+          {% endfor %}
+        </tr>
+        {% endfor %}
+      </tbody>
+      <tfoot>
+        <tr>
+          <td><strong>Total</strong></td>
+          <td><strong>{{ status_table.total }}</strong></td>
+          {% for s in status_table.statuses %}<td><strong>{{ status_table.totals[s] }}</strong></td>{% endfor %}
+        </tr>
+      </tfoot>
+    </table>
+    </div>
+  {% else %}
+    <p class="muted">No current assets{% if scope %} in {{ scope_label }}{% endif %}.</p>
+  {% endif %}
+</div>
+
+<div class="panel">
   <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:0.5rem;">
     <h2 style="margin:0;" id="branch-month-table">Assets by Branch (by month)</h2>
     <div style="display:flex; align-items:center; gap:0.5rem;">
